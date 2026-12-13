@@ -1,0 +1,112 @@
+# This Blueprint lives separately from the application code. Build the main branch.
+# Free Render Postgres expires after 30 days. Export data or upgrade before expiry.
+# Add approved model credentials only in the service's environment settings.
+services:
+  - type: web
+    name: multi-agent-ai-workspace-3473
+    runtime: python
+    plan: free
+    region: singapore
+    repo: https://github.com/akashkumar3473/Multi-Agent-AI-Workspace
+    branch: main
+    autoDeployTrigger: "off"
+    healthCheckPath: /api/health
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.18"
+      - key: NODE_VERSION
+        value: "24.24.0"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: DATABASE_URL
+        fromDatabase:
+          name: workspace-db-3473
+          property: connectionString
+    buildCommand: |
+      set -eu
+      python -m pip install -r backend/requirements.txt
+      (
+        cd frontend
+        unset SECRET_KEY DATABASE_URL GEMINI_API_KEY OPENAI_API_KEY DEEPSEEK_API_KEY
+        npm ci --include=dev --no-audit --no-fund
+        VITE_API_URL=/api npm run build
+        test -s dist/index.html
+      )
+      cat > backend/render_entry.py <<'PY'
+      """Serve the SPA and the existing FastAPI application from one HTTPS origin."""
+      import os
+      from pathlib import Path
+      from starlette.responses import FileResponse
+      from starlette.routing import Mount, Route, Router
+      from starlette.staticfiles import StaticFiles
+
+      if not os.environ.get("DATABASE_URL"):
+          raise RuntimeError("Configure a persistent PostgreSQL database.")
+      os.environ["DATABASE_URL"] = os.environ["DATABASE_URL"].replace("postgres://", "postgresql://", 1)
+      os.environ["CORS_ORIGINS"] = os.environ.get("RENDER_EXTERNAL_URL", "")
+      from main import app as api
+
+      dist = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+
+      async def index(request):
+          return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})
+
+      routes = Router(routes=[
+          Mount("/api", app=api),
+          Route("/", index),
+          Route("/dashboard", index),
+          Route("/workspace", index),
+          Mount("/", app=StaticFiles(directory=dist, html=True)),
+      ])
+
+      async def app(scope, receive, send):
+          # The API owns database initialization, validation and shutdown.
+          if scope["type"] != "http":
+              return await api(scope, receive, send)
+
+          async def respond(message):
+              if message["type"] == "http.response.start":
+                  headers = message.setdefault("headers", [])
+                  headers.extend([
+                      (b"x-content-type-options", b"nosniff"),
+                      (b"x-frame-options", b"DENY"),
+                      (b"referrer-policy", b"no-referrer"),
+                      (b"strict-transport-security", b"max-age=31536000"),
+                  ])
+                  if scope["path"].startswith("/api/"):
+                      headers.append((b"cache-control", b"no-store"))
+                  elif scope["path"].startswith("/assets/") and message["status"] == 200:
+                      headers.append((b"cache-control", b"public, max-age=31536000, immutable"))
+              await send(message)
+
+          await routes(scope, receive, respond)
+      PY
+      (
+        cd backend
+        python - <<'PY'
+      import asyncio, os, secrets, tempfile
+      import httpx
+
+      async def smoke():
+          with tempfile.TemporaryDirectory() as tmp:
+              os.environ.update(DATABASE_URL="sqlite:///" + tmp + "/test.db", SECRET_KEY=secrets.token_hex(32))
+              from render_entry import api, app
+              async with api.router.lifespan_context(api):
+                  async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://test.local") as client:
+                      for path in ["/", "/dashboard", "/workspace"]:
+                          page = await client.get(path)
+                          assert page.status_code == 200 and 'id="root"' in page.text, path
+                      assert (await client.get("/api/health")).json() == {"status": "healthy"}
+                      assert (await client.get("/api/missing")).status_code == 404
+
+      asyncio.run(smoke())
+      PY
+      )
+    startCommand: >-
+      cd backend && exec python -m uvicorn render_entry:app --host 0.0.0.0 --port "$PORT" --workers 1 --no-access-log
+
+databases:
+  - name: workspace-db-3473
+    region: singapore
+    plan: free
+    ipAllowList: []
