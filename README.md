@@ -1,1 +1,88 @@
-# Multi-Agent AI Workspace
+# CodeForge AI · Multi-Agent AI Workspace
+
+Create a project, run five specialized agents, review their outputs and discuss the result in chat. The testing agent drafts a test plan. The application does not run or deploy generated source code.
+
+## Start locally
+
+Use Python 3.11 and Node.js 24 with npm. The commands below use PowerShell from a clean checkout. Start the backend in one terminal.
+
+```powershell
+Set-Location backend
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+$env:SECRET_KEY = .\.venv\Scripts\python.exe -c "import secrets; print(secrets.token_urlsafe(48))"
+.\.venv\Scripts\python.exe -m uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log
+```
+
+The command generates a private per-session signing key. To retain sessions across restarts, provide a stable random key via a secret manager or a private `backend/.env` based on [.env.example](backend/.env.example). Keep the generated value private. Only the backend reads model credentials. Add at least one provider key to enable model calls. Without one, sign-in, project management and reading saved content work, while generation returns HTTP 503.
+
+Start the frontend in another terminal from the checkout root.
+
+```powershell
+Set-Location frontend
+npm ci
+npm run dev
+```
+
+Open [the app](http://localhost:5173). [Health](http://127.0.0.1:8000/health) checks database connectivity. [Swagger](http://127.0.0.1:8000/docs) describes the API. To populate the existing optional eight-role agent catalog, run `.\.venv\Scripts\python.exe -m database.seed_agents` in another backend terminal with the same database configuration after initial startup. The five-stage workflow works without seeding.
+
+## Configuration and upgrades
+
+| Setting | Behavior |
+| --- | --- |
+| `DATABASE_URL` | Defaults to a fresh `sqlite:///./workspace.db` relative to the backend working directory. For PostgreSQL use a private SQLAlchemy URL with the psycopg2 driver, TLS and a dedicated database role. |
+| `SECRET_KEY` and `ALGORITHM` | Required secret, at least 32, 48 or 64 bytes for HS256, HS384 or HS512 respectively. HS256 is the default. Tokens expire after 24 hours. Changing keys signs out previous sessions. |
+| `CORS_ORIGINS` | Comma-separated exact browser origins. Development permits localhost and 127.0.0.1 on ports 5173 and 4173. Use the deployed HTTPS origin in production. |
+| `GEMINI_API_KEY`, `OPENAI_API_KEY`, `DEEPSEEK_API_KEY` | Fallback order is Gemini, OpenAI, DeepSeek. Failures can send the same input to the next configured vendor. Configure only approved vendors. Each uses its own key. |
+| `GEMINI_MODEL`, `OPENAI_MODEL`, `DEEPSEEK_MODEL` | Defaults are in the example file. Verify model availability and billing before enabling a provider. |
+| `VITE_API_URL` | Public build-time URL. Development defaults to `http://127.0.0.1:8000`. Production uses `/api` unless overridden before building. Never put private settings in Vite variables. |
+
+Before upgrading, back up the database and copy any old checkout-local `codeforge.db`, reports and generated files outside Git. The new branch stops tracking the old database and PDF files. Prior Git history still contains them. Restrict access and review historical exposure before publishing. Reconcile historical chats privately before connecting an old database. Previous versions assigned every conversation to account 1, so the correct owner cannot be inferred. No automatic reassignment or deletion is performed. To use an existing reviewed database set `DATABASE_URL` explicitly.
+
+New databases receive indexes on table creation. For existing databases, review [the additive index script](backend/database/add_indexes.py), take a backup and schedule a maintenance window. Run `python -m database.add_indexes` from the activated backend environment with the intended database selected. It creates missing indexes only and can be run twice. Index builds can temporarily block writes. There are no new application tables in this revision.
+
+## Layout and behavior
+
+- `frontend/src/pages` contains the three existing routes. Registration shares the sign-in route. The dashboard uses query parameters for its existing outputs and analytics views.
+- `frontend/src/services` owns the HTTP client, session and project operations. Components cover navigation, the workflow, events, charts and Markdown.
+- `backend/main.py` mounts FastAPI routers in `api` and `routes`. `models`, `schemas`, `database`, `utils` and `dependencies` handle persistence, validation and authentication.
+- `backend/services/project_workflow.py` runs research and architecture concurrently, then coding, testing and documentation in dependency order. A successful run appends five outputs in one transaction. A failed run keeps prior outputs. The ZIP and PDF include saved outputs, including earlier runs.
+- `backend/services/ai_provider.py` manages pooled HTTP connections. Unconfigured providers are skipped. A transport retry is limited to one connection-establishment failure. Read, connect, write and pool timeouts apply per request. Progress comes from persisted state. The chat stream chunks an already generated reply.
+- `backend/tests` exercises routes and service behavior without paid requests. `generated_projects/ResumeBuilder` is an existing sample, separate from the live workflow.
+
+### API compatibility
+
+Supply `Authorization: Bearer <access_token>` on private requests, including downloads and streams. Browser clients should use authenticated fetch for streams. The existing project workflow is `POST /workflow/run/{project_id}`. The project assistant accepts `POST /assistant/{project_id}` with a question. Chat project context applies to the current send. A token without a valid account returns 401. Missing or foreign records return 404, concurrent work can return 409, invalid input returns 422, and provider unavailability returns 503. The combined opening phase is labeled `Research + Architecture`. Clients should also handle `Failed`.
+
+## Verify
+
+```powershell
+Set-Location backend
+.\.venv\Scripts\python.exe -m pytest -q
+Set-Location ../frontend
+npm run lint
+npx tsc --build --force
+npm run build
+npm audit
+```
+
+The default tests use temporary SQLite. For PostgreSQL set `TEST_DATABASE_URL` to a disposable test database only. Tests create and drop a random private schema in that database. Never point tests at application data.
+
+### Browser regression
+
+Build with the default same-origin API path. In the checkout root run the following commands to use a local Chrome installation and a disposable backend. The QA dependency is separate from both application environments. On other platforms set `CHROME_PATH` to the browser executable.
+
+```powershell
+npm install --prefix qa --no-save --no-package-lock playwright-core@1.66.0
+.\backend\.venv\Scripts\python.exe qa/run_browser.py
+```
+
+## Deploy
+
+1. Build the frontend and serve `frontend/dist` over HTTPS with SPA fallback to `index.html`. Cache hashed assets and revalidate the HTML. Proxy `/api/` to the backend, stripping that prefix before forwarding. Alternatively set `VITE_API_URL` before the build and allow that frontend origin on the API.
+2. In `backend`, install `requirements.txt` into an isolated runtime, configure secrets and PostgreSQL, and launch `python -m uvicorn main:app --host 127.0.0.1 --port 8000 --no-access-log` behind the proxy. Bind to a private service interface when deploying in separate containers. Start with one worker and size the SQLAlchemy pool against the database connection budget before scaling.
+3. Enforce HTTPS, response security headers, body-size limits, account/IP rate limits and provider spending limits at the deployment boundary. Suppress query strings, credentials, prompts and bodies in logs, especially for the legacy GET chat stream. Disable proxy buffering on event streams. Align proxy timeouts with long-running workflow requests and avoid automatic POST retries.
+4. Validate the health endpoint, a test account, data isolation, exports and a cost-approved live model smoke test in staging. Monitor failed generations, disk growth and stuck runs. A process that exits mid-workflow may leave a project marked Running. Verify the old worker is gone before manually reconciling that record under a backup.
+5. Keep the previous build and a current database backup. Roll back application artifacts together. Keep the new indexes in place and preserve user data. Avoid restoring the older unauthenticated release on a public network.
+
+[Frontend notes](frontend/README.md) · [Verification report](docs/verification.md) · [Proposals awaiting approval](docs/roadmap.md)

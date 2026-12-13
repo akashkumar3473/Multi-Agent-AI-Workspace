@@ -1,0 +1,329 @@
+import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
+import { useSearchParams } from "react-router-dom";
+import {
+  LuArrowUpRight,
+  LuFolder,
+  LuFolderPlus,
+  LuPlay,
+  LuPlus,
+  LuTrash2,
+  LuX,
+} from "react-icons/lu";
+import Sidebar from "../components/Sidebar";
+import ExecutionConsole from "../components/ExecutionConsole";
+import NotificationCenter from "../components/NotificationCenter";
+import { isRunning, useProjects, type Project } from "../services/projects";
+import { apiError } from "../services/api";
+import "./dashboard.css";
+
+const ProjectDetails = lazy(() => import("../components/ProjectDetails"));
+const AnalyticsDashboard = lazy(() => import("../components/AnalyticsDashboard"));
+
+function Dialog({
+  title,
+  children,
+  close,
+  wide = false,
+}: {
+  title: string;
+  children: ReactNode;
+  close: () => void;
+  wide?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return (
+    <dialog
+      ref={ref}
+      aria-labelledby="dialog-title"
+      className={wide ? "popup wide" : "popup"}
+      onCancel={(e) => {
+        e.preventDefault();
+        close();
+      }}
+    >
+      <header className="section-heading">
+        <h2 id="dialog-title">{title}</h2>
+        <button aria-label="Close" className="icon-btn" onClick={close}>
+          <LuX />
+        </button>
+      </header>
+      {children}
+    </dialog>
+  );
+}
+
+function NewProject({
+  create,
+  close,
+}: {
+  create: (name: string, description: string) => Promise<void>;
+  close: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    if (busy) return;
+    const data = new FormData(e.currentTarget);
+    const title = String(data.get("title")).trim();
+    const description = String(data.get("description")).trim();
+    if (!title || !description) return setError("Enter a project title and description.");
+    setBusy(true);
+    try {
+      await create(title, description);
+      close();
+    } catch (cause) {
+      setError(apiError(cause, "Could not create this project."));
+      setBusy(false);
+    }
+  }
+  return (
+    <Dialog
+      title="New project"
+      close={() => {
+        if (!busy) close();
+      }}
+    >
+      <form className="new-project" onSubmit={submit}>
+        <label>
+          Project title
+          <input name="title" placeholder="e.g. Team calendar" maxLength={200} required />
+        </label>
+        <label>
+          Description
+          <textarea
+            name="description"
+            placeholder="What should it do, who is it for, and what constraints matter?"
+            maxLength={20000}
+            rows={6}
+            required
+          />
+        </label>
+        {error && (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div className="actions">
+          <button type="button" className="btn secondary" onClick={close} disabled={busy}>
+            Cancel
+          </button>
+          <button className="btn primary" disabled={busy}>
+            {busy ? "Creating…" : "Create project"}
+          </button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function ProjectRow({
+  project,
+  state,
+  view,
+  details,
+}: {
+  project: Project;
+  state: ReturnType<typeof useProjects>;
+  view: () => void;
+  details: () => void;
+}) {
+  const running = isRunning(project) || state.currentRun === project.id;
+  const status = running ? "Running" : project.status || "Pending";
+  return (
+    <li className="project">
+      <div className="row-title">
+        <span className="folder">
+          <LuFolder />
+        </span>
+        <div>
+          <h3>
+            <button onClick={details}>{project.title}</button>
+          </h3>
+          <p>{project.description}</p>
+        </div>
+      </div>
+      <span className="status" data-state={status}>
+        {status}
+      </span>
+      <div className="row-actions">
+        <button
+          className="btn secondary"
+          disabled={state.currentRun !== null || running || state.deleting === project.id}
+          onClick={() => state.run(project)}
+        >
+          <LuPlay />
+          {running ? "Running…" : status === "Completed" ? "Run again" : "Run workflow"}
+        </button>
+        <button className="btn" onClick={view}>
+          Outputs
+          <LuArrowUpRight />
+        </button>
+        <button className="btn" onClick={details}>
+          Details
+        </button>
+        <button
+          aria-label={"Delete " + project.title}
+          disabled={running || state.deleting !== null}
+          className="icon-btn delete"
+          onClick={() => state.remove(project)}
+        >
+          <LuTrash2 />
+        </button>
+      </div>
+    </li>
+  );
+}
+
+const views = { projects: "Projects", outputs: "Agent outputs", analytics: "Analytics" };
+export default function Dashboard() {
+  const state = useProjects();
+  const { projects, events, loading, error, latest, currentRun, refresh } = state;
+  const [params, setParams] = useSearchParams();
+  const tab = params.get("view");
+  const view = tab === "analytics" || tab === "outputs" ? tab : "projects";
+  const [creating, setCreating] = useState(false);
+  const [detailsId, setDetailsId] = useState<number | null>(null);
+  const selected = projects.find((p) => p.id === Number(params.get("project"))) ?? projects[0];
+  const focus =
+    projects.find((p) => p.id === currentRun) ??
+    projects.find(isRunning) ??
+    projects.find((p) => p.id === latest) ??
+    projects[0];
+  const detail = projects.find((p) => p.id === detailsId);
+  const select = (id: number) => setParams({ view: "outputs", project: String(id) });
+  const event = events[0];
+  return (
+    <div className="app-shell">
+      <Sidebar active={view} />
+      <main className="dashboard">
+        <div className="dashboard-inner">
+          <header className="dashboard-heading">
+            <div>
+              <p className="eyebrow">Workspace</p>
+              <h1>{views[view]}</h1>
+            </div>
+            <button className="btn primary" onClick={() => setCreating(true)}>
+              <LuPlus />
+              New project
+            </button>
+          </header>
+          {error && (
+            <div role="alert" className="form-error">
+              {error}{" "}
+              <button className="btn secondary" onClick={refresh}>
+                Try again
+              </button>
+            </div>
+          )}
+          {event && (
+            <p role="status" className={event.type === "error" ? "form-error" : "notice"}>
+              {event.message}
+            </p>
+          )}
+          {loading ? (
+            <p role="status">Loading projects…</p>
+          ) : !projects.length && !error ? (
+            <section className="empty">
+              <div>
+                <LuFolderPlus />
+              </div>
+              <h2>Start your first project</h2>
+              <p>
+                Describe what you want to build. Run the five agents to get a design, code, test
+                plan and documentation.
+              </p>
+              <button className="btn primary" onClick={() => setCreating(true)}>
+                <LuPlus />
+                Create project
+              </button>
+            </section>
+          ) : (
+            <Suspense fallback={<p role="status">Loading view…</p>}>
+              {view === "analytics" ? (
+                <AnalyticsDashboard projects={projects} />
+              ) : view === "outputs" ? (
+                selected && (
+                  <>
+                    <label className="project-picker">
+                      Project
+                      <select value={selected.id} onChange={(e) => select(Number(e.target.value))}>
+                        {projects.map((p) => (
+                          <option value={p.id} key={p.id}>
+                            {p.title}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <ProjectDetails project={selected} key={selected.id} />
+                  </>
+                )
+              ) : (
+                <>
+                  <div className="counts">
+                    {["All projects", "Running", "Completed", "Pending", "Failed"].map(
+                      (label, i) => {
+                        const count =
+                          i === 0
+                            ? projects.length
+                            : projects.filter(
+                                (p) => p.status?.toLowerCase() === label.toLowerCase(),
+                              ).length;
+                        return (
+                          (i !== 4 || count > 0) && (
+                            <div key={label}>
+                              <span>{label}</span>
+                              <strong>{count}</strong>
+                            </div>
+                          )
+                        );
+                      },
+                    )}
+                  </div>
+                  <ul className="projects">
+                    {projects.map((p) => (
+                      <ProjectRow
+                        key={p.id}
+                        project={p}
+                        state={state}
+                        view={() => select(p.id)}
+                        details={() => setDetailsId(p.id)}
+                      />
+                    ))}
+                  </ul>
+                </>
+              )}
+            </Suspense>
+          )}
+          {view === "projects" && !loading && (
+            <>
+              <ExecutionConsole project={focus} />
+              <NotificationCenter events={events} />
+            </>
+          )}
+        </div>
+        {creating && (
+          <NewProject
+            create={async (t, d) => {
+              await state.create(t, d);
+              setParams({});
+            }}
+            close={() => setCreating(false)}
+          />
+        )}
+        {detail && (
+          <Dialog wide title={detail.title} close={() => setDetailsId(null)}>
+            <Suspense fallback={<p role="status">Loading details…</p>}>
+              <ProjectDetails project={detail} key={detail.id} assistant />
+            </Suspense>
+          </Dialog>
+        )}
+      </main>
+    </div>
+  );
+}
