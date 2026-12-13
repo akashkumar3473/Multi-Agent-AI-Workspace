@@ -1,0 +1,22 @@
+# Local configuration and environments
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+*.egg-info/
+*.log
+node_modules/
+dist/
+# Databases and generated artifacts stay on the machine that created them.
+*.db
+*.db-*
+*.sqlite*
+backend/project_*.pdf
+backend/project_*.zip
+backend/generated_projects/
