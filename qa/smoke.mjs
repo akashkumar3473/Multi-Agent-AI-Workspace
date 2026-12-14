@@ -164,6 +164,21 @@ try {
   await button("Delete chat New Chat").click();
   await page.getByText("No conversations yet").waitFor();
   await go("Projects");
+  // A rejected rerun must explain the configuration problem without leaking upstream data.
+  await page.route(
+    "**/api/workflow/run/*",
+    (route) => route.fulfill({
+      status: 503,
+      json: { code: "ai_not_configured", detail: "private provider detail" },
+    }),
+    { times: 1 },
+  );
+  await button("Run again").click();
+  await page.getByRole("status").filter({ hasText: "AI is not set up" }).waitFor();
+  assert.equal(await page.getByText(/private provider detail/).count(), 0);
+  await button("Run again").click();
+  await page.getByRole("status").filter({ hasText: "Team calendar completed" }).waitFor();
+  await check("workflow setup error and retry");
   await button("Delete Team calendar").click();
   await page.getByText("Start your first project").waitFor();
   await page.evaluate(() => localStorage.setItem("token", "expired"));

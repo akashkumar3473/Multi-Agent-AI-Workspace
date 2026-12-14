@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from fastapi import HTTPException
 from models.agent_output import AgentOutput
 from models.project import Project
+from services import ai_provider
 from services.coding_service import generate_coding_plan
 from services.documentation_service import generate_documentation
 from services.gemini_service import generate_architecture, generate_research
@@ -104,6 +105,10 @@ def run_stage(db: Session, project: Project, step: str) -> None:
 
 
 def run_project(db: Session, project: Project) -> dict[str, str]:
+    if project.status == "Running":
+        raise HTTPException(409, "Workflow already running")
+    # Missing credentials must not replace the last run's status or mark stages failed.
+    ai_provider.require_providers()
     project_id, owner, brief = project.id, project.user_id, project_brief(project)
     target = update(Project).where(Project.id == project_id, Project.user_id == owner)
     claim = target.where(or_(Project.status != "Running", Project.status.is_(None)))
