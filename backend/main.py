@@ -98,9 +98,12 @@ async def invalid_request(request: Request, exc: RequestValidationError):
 
 @app.exception_handler(ai_provider.ProviderError)
 async def provider_failure(request: Request, exc: ai_provider.ProviderError):
-    logger.warning("AI service unavailable")
+    logger.warning("AI service unavailable (%s)", exc.code)
     return JSONResponse(
-        {"detail": "AI service unavailable. Check the configured providers or retry later."},
+        {
+            "code": exc.code,
+            "detail": "AI service unavailable. Check the configured providers or retry later.",
+        },
         status_code=503,
     )
 

@@ -22,6 +22,22 @@ _client_lock = Lock()
 class ProviderError(Exception):
     """A request failed without a usable reply. Never include upstream content."""
 
+    def __init__(self, message: str = "AI service unavailable", *, code: str = "ai_unavailable"):
+        super().__init__(message)
+        self.code = code
+
+
+def require_providers():
+    """Check configuration locally, without sending a prompt or consuming quota."""
+    configured = [
+        (name, provider, key)
+        for name, provider in PROVIDERS
+        if (key := os.getenv(f"{name}_API_KEY", "").strip())
+    ]
+    if not configured:
+        raise ProviderError(code="ai_not_configured")
+    return configured
+
 
 def get_client() -> httpx.Client:
     global _client
@@ -46,18 +62,28 @@ def close_client() -> None:
 
 
 def ask_ai(prompt: str, *, system: str = "You are CodeForge AI, a software assistant.") -> str:
-    for name, provider in PROVIDERS:
-        key = os.getenv(f"{name}_API_KEY", "").strip()
-        if not key:
-            continue
-
+    failures = set()
+    for name, provider, key in require_providers():
+        code = "ai_unavailable"
         try:
             result = provider(get_client(), key, system, prompt)
             if isinstance(result, str) and result.strip():
                 return result
             logger.warning("%s returned no text", name)
         except httpx.HTTPStatusError as error:
-            logger.warning("%s returned HTTP %d", name, error.response.status_code)
+            status = error.response.status_code
+            logger.warning("%s returned HTTP %d", name, status)
+            if status in (401, 403):
+                code = "ai_access_denied"
+            elif status == 429:
+                code = "ai_rate_limited"
+            elif status == 404:
+                code = "ai_model_unavailable"
+            elif status == 402:
+                code = "ai_billing_required"
+        except httpx.TimeoutException:
+            logger.warning("%s request timed out", name)
+            code = "ai_timeout"
         except (
             httpx.RequestError,
             ValueError,
@@ -67,5 +93,7 @@ def ask_ai(prompt: str, *, system: str = "You are CodeForge AI, a software assis
             AttributeError,
         ) as error:
             logger.warning("%s request failed (%s)", name, type(error).__name__)
+        failures.add(code)
 
-    raise ProviderError("No AI provider returned a usable response")
+    # A mixed set of failures has no single reliable cause to show to the user.
+    raise ProviderError(code=failures.pop() if len(failures) == 1 else "ai_unavailable")

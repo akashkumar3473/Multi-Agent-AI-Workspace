@@ -71,6 +71,32 @@ api.interceptors.response.use(undefined, (error: unknown) => {
   return Promise.reject(error);
 });
 
+// Render only known provider messages. A proxy or provider can return sensitive error bodies.
+const providerMessages = new Map([
+  [
+    "ai_not_configured",
+    "AI is not set up. The workspace owner must add a Gemini, OpenAI, or DeepSeek API key on the server.",
+  ],
+  [
+    "ai_access_denied",
+    "The AI provider denied access. Ask the workspace owner to check the API key and model permissions.",
+  ],
+  [
+    "ai_model_unavailable",
+    "The selected AI model is unavailable. Ask the workspace owner to check the model name.",
+  ],
+  [
+    "ai_rate_limited",
+    "The AI provider reached a request or quota limit. Wait before retrying or check the provider quota.",
+  ],
+  [
+    "ai_billing_required",
+    "The AI provider requires billing or credits. Ask the workspace owner to check the provider account.",
+  ],
+  ["ai_timeout", "The AI provider took too long to respond. Try again later."],
+  ["ai_unavailable", "The AI provider could not complete the request. Try again later."],
+]);
+
 export function apiError(error: unknown, fallback: string): string {
   if (!axios.isAxiosError(error)) return fallback;
   if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
@@ -78,6 +104,7 @@ export function apiError(error: unknown, fallback: string): string {
   }
   if (error.code === "ERR_NETWORK") return "Unable to reach the server. Check your connection.";
   const status = error.response?.status;
+  if (status === 503) return providerMessages.get(error.response?.data?.code) ?? fallback;
   if (status === 429) return "Too many requests. Wait a moment and try again.";
   if (status === 422) return "Check the required fields and try again.";
   if (status && status >= 500) return fallback;

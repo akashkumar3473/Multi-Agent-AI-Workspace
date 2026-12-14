@@ -104,7 +104,10 @@ export function useChat() {
       await perform(request.signal);
       return !request.signal.aborted;
     } catch (err) {
-      if (!request.signal.aborted) setError(apiError(err, fallback));
+      if (!request.signal.aborted) {
+        const message = apiError(err, fallback);
+        setError(action.name === "send" ? message + " Your draft is still here." : message);
+      }
       return false;
     } finally {
       mutation.current = null;
@@ -145,7 +148,7 @@ export function useChat() {
   function send(content: string) {
     return changeChat(
       { name: "send", content },
-      "Couldn’t send your message. Your draft is still here.",
+      "Couldn’t send your message.",
       async (signal) => {
         const id = conversation.id ?? (await create(signal));
         if (signal.aborted) return;

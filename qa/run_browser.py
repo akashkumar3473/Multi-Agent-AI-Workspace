@@ -44,6 +44,7 @@ def fake(prompt, *, system=""):
     return "## Team calendar\n\nThe team shares a weekly calendar.\n\n- Review availability\n- Confirm timezone settings\n\n![No external tracking](https://untrusted.invalid/image.png)"
 
 
+os.environ["OPENAI_API_KEY"] = "local-browser-test-only"
 ai_provider.ask_ai = fake
 dist = repo / "frontend/dist"
 app = FastAPI(lifespan=main.lifespan)

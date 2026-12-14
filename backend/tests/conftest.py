@@ -68,9 +68,11 @@ def clean_database(isolated_database):
             connection.execute(table.delete())
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def mock_ai(monkeypatch):
     fake = Mock(return_value="Mock assistant response")
+    monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
+    monkeypatch.setattr(ai_provider, "get_client", lambda: pytest.fail("unexpected provider call"))
     monkeypatch.setattr(ai_provider, "ask_ai", fake)
     return fake
 

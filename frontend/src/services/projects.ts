@@ -128,12 +128,13 @@ export function useProjects() {
     lock.current = true;
     setCurrentRun(project.id);
     setLatest(project.id);
-    notify(project.title + " started");
+    notify("Starting workflow for " + project.title + "…");
     try {
       await api.post(`/workflow/run/${project.id}`, {}, { timeout: 480000 });
       notify(project.title + " completed", "success");
     } catch (cause) {
-      notify(apiError(cause, "Could not confirm completion. Check project status."), "error");
+      const message = apiError(cause, "Could not verify the workflow result. Refresh before retrying.");
+      notify(project.title + " · " + message, "error");
     } finally {
       lock.current = false;
       setCurrentRun(null);
