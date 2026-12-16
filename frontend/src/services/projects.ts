@@ -7,6 +7,7 @@ export interface Project {
   description: string | null;
   status: string;
   workflow_step: string;
+  checkpoint_steps: string[];
 }
 
 export interface Output {
@@ -24,6 +25,10 @@ export interface Notice {
 
 export function isRunning(project: Project) {
   return project.status?.toLowerCase() === "running";
+}
+
+export function canResume(project: Project) {
+  return project.status === "Failed" && Boolean(project.checkpoint_steps?.length);
 }
 
 export async function downloadProject(id: number, kind: "report" | "export") {
@@ -128,7 +133,11 @@ export function useProjects() {
     lock.current = true;
     setCurrentRun(project.id);
     setLatest(project.id);
-    notify("Starting workflow for " + project.title + "…");
+    notify(
+      canResume(project)
+        ? `Resuming ${project.title} at ${project.workflow_step}…`
+        : `Starting workflow for ${project.title}…`,
+    );
     try {
       await api.post(`/workflow/run/${project.id}`, {}, { timeout: 480000 });
       notify(project.title + " completed", "success");

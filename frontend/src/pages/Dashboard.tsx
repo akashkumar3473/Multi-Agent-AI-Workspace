@@ -12,7 +12,7 @@ import {
 import Sidebar from "../components/Sidebar";
 import ExecutionConsole from "../components/ExecutionConsole";
 import NotificationCenter from "../components/NotificationCenter";
-import { isRunning, useProjects, type Project } from "../services/projects";
+import { canResume, isRunning, useProjects, type Project } from "../services/projects";
 import { apiError } from "../services/api";
 import "./dashboard.css";
 
@@ -133,8 +133,12 @@ function ProjectRow({
   view: () => void;
   details: () => void;
 }) {
-  const running = isRunning(project) || state.currentRun === project.id;
-  const status = running ? "Running" : project.status || "Pending";
+  const running = isRunning(project);
+  const requested = state.currentRun === project.id;
+  const status = project.status || "Pending";
+  const resume = canResume(project);
+  const action = resume ? "Resume workflow" : status === "Completed" ? "Run again" : "Run workflow";
+  const starting = resume ? "Resuming…" : "Starting…";
   return (
     <li className="project">
       <div className="row-title">
@@ -146,6 +150,11 @@ function ProjectRow({
             <button onClick={details}>{project.title}</button>
           </h3>
           <p>{project.description}</p>
+          {resume && (
+            <small className="saved-steps">
+              {project.checkpoint_steps.length} of 5 steps saved · Resume at {project.workflow_step}
+            </small>
+          )}
         </div>
       </div>
       <span className="status" data-state={status}>
@@ -158,7 +167,7 @@ function ProjectRow({
           onClick={() => state.run(project)}
         >
           <LuPlay />
-          {running ? "Running…" : status === "Completed" ? "Run again" : "Run workflow"}
+          {running ? "Running…" : requested ? starting : action}
         </button>
         <button className="btn" onClick={view}>
           Outputs
@@ -169,7 +178,7 @@ function ProjectRow({
         </button>
         <button
           aria-label={"Delete " + project.title}
-          disabled={running || state.deleting !== null}
+          disabled={running || requested || state.deleting !== null}
           className="icon-btn delete"
           onClick={() => state.remove(project)}
         >

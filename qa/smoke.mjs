@@ -19,6 +19,16 @@ await page.route("**/*", (route) => {
   return target.origin === app ? route.continue() : route.abort();
 });
 const button = (name) => page.getByRole("button", { name, exact: true });
+const createProject = async (title, description) => {
+  await button("New project").click();
+  await page.getByLabel("Project title").fill(title);
+  await page.getByLabel("Description").fill(description);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Create project" })
+    .click();
+  await button("Run workflow").waitFor();
+};
 const show = async (name) => {
   if (process.env.CAPTURE_UI)
     await page.screenshot({
@@ -70,18 +80,10 @@ try {
   await page.getByText("Start your first project").waitFor();
   await check("registration and login");
   await show("empty");
-  await button("New project").click();
-  await page.getByLabel("Project title").fill("Team calendar");
-  await page
-    .getByLabel("Description")
-    .fill(
-      "Build a shared calendar for a distributed team with multiple time zones.",
-    );
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Create project" })
-    .click();
-  await button("Run workflow").waitFor();
+  await createProject(
+    "Team calendar",
+    "Build a shared calendar for a distributed team with multiple time zones.",
+  );
   await button("Run workflow").dblclick();
   await button("Run again").waitFor();
   assert.equal(
@@ -180,6 +182,27 @@ try {
   await page.getByRole("status").filter({ hasText: "Team calendar completed" }).waitFor();
   await check("workflow setup error and retry");
   await button("Delete Team calendar").click();
+  await page.getByText("Start your first project").waitFor();
+  // Research fails once. Architecture completes and must survive a reload and resume.
+  await createProject("RESUME_DEMO", "Save work from the parallel opening phase.");
+  await button("Run workflow").click();
+  await button("Resume workflow").waitFor();
+  await page.getByText("1 of 5 steps saved · Resume at Research").waitFor();
+  const stageStates = () =>
+    page.locator(".pipeline li small").allTextContents();
+  assert.deepEqual(await stageStates(), [
+    "Failed", "Completed", "Waiting", "Waiting", "Waiting",
+  ]);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await page.reload();
+  await button("Resume workflow").waitFor();
+  await check("saved workflow after reload");
+  await button("Resume workflow").click();
+  await button("Run again").waitFor();
+  assert.deepEqual(await stageStates(), Array(5).fill("Completed"));
+  await page.getByText("Resuming RESUME_DEMO at Research…").waitFor();
+  await check("resume from failed research with saved architecture");
+  await button("Delete RESUME_DEMO").click();
   await page.getByText("Start your first project").waitFor();
   await page.evaluate(() => localStorage.setItem("token", "expired"));
   await page.reload();

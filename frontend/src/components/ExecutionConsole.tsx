@@ -12,8 +12,8 @@ const stages = [
 export default function ExecutionConsole({ project }: { project?: Project }) {
   const step = project?.workflow_step;
   const parallel = step === "Research + Architecture";
-  const current = stages.findIndex(([name]) => name === step);
   const status = project?.status;
+  const saved = project?.checkpoint_steps ?? [];
   return (
     <section className="pipeline">
       <div className="section-heading">
@@ -22,10 +22,9 @@ export default function ExecutionConsole({ project }: { project?: Project }) {
       </div>
       <ol>
         {stages.map(([name, Icon], i) => {
-          const here = parallel ? i < 2 : i === current;
-          const done =
-            status === "Completed" ||
-            (current > i && (status === "Running" || status === "Failed"));
+          const here = parallel ? i < 2 : name === step;
+          // Parallel steps can finish in either order. Only this attempt's checkpoints count.
+          const done = status === "Completed" || saved.includes(name);
           const label = done
             ? "Completed"
             : here && status === "Running"

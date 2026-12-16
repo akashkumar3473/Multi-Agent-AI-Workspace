@@ -14,6 +14,14 @@ from services.project_generator import ProjectGenerator
 from sqlalchemy import select
 
 
+@pytest.fixture(autouse=True)
+def delays(monkeypatch):
+    waits = []
+    monkeypatch.setattr(ai_provider, "sleep", waits.append)
+    monkeypatch.setattr(ai_provider.random, "uniform", lambda *_: 0)
+    return waits
+
+
 @pytest.fixture
 def transport(monkeypatch):
     def setup(handler):
@@ -25,9 +33,105 @@ def transport(monkeypatch):
 
 
 def test_missing_credentials_do_not_attempt_network(monkeypatch):
+    # Paid legacy providers are no longer eligible, even with credentials set.
+    monkeypatch.setenv("OPENAI_API_KEY", secrets.token_hex())
+    monkeypatch.setenv("DEEPSEEK_API_KEY", secrets.token_hex())
     monkeypatch.setattr("services.ai_provider.get_client", lambda: pytest.fail("unexpected call"))
-    with pytest.raises(ProviderError):
+    with pytest.raises(ProviderError) as error:
         ask_ai("request")
+    assert error.value.code == "ai_not_configured"
+
+
+@pytest.mark.parametrize("provider", ["GEMINI", "GROQ"])
+def test_paid_or_unconfirmed_accounts_are_skipped(monkeypatch, provider):
+    monkeypatch.setenv(provider + "_API_KEY", secrets.token_hex())
+    monkeypatch.setenv(provider + "_FREE_TIER_CONFIRMED", "false")
+    monkeypatch.setattr(ai_provider, "get_client", lambda: pytest.fail("unexpected call"))
+    with pytest.raises(ProviderError) as error:
+        ask_ai("request")
+    assert error.value.code == "ai_free_tier_unconfirmed"
+
+
+def chat_reply(text="ok"):
+    return httpx.Response(
+        200, json={"choices": [{"finish_reason": "stop", "message": {"content": text}}]}
+    )
+
+
+def test_transient_retries_then_two_backups(monkeypatch, transport, delays, caplog):
+    keys = {}
+    for name in ("GEMINI", "GROQ", "OPENROUTER"):
+        keys[name] = secrets.token_hex()
+        monkeypatch.setenv(name + "_API_KEY", keys[name])
+        monkeypatch.setenv(name + "_MODEL", "expensive-model")
+        monkeypatch.setenv(name + "_FREE_TIER_CONFIRMED", "true")
+    hosts = []
+
+    def handler(request):
+        host = request.url.host
+        hosts.append(host)
+        body = json.loads(request.content)
+        assert "expensive-model" not in str(request.url) + str(body)
+        if host == "generativelanguage.googleapis.com":
+            assert request.headers["x-goog-api-key"] == keys["GEMINI"]
+            assert "authorization" not in request.headers
+            assert request.url.path.endswith("gemini-3.5-flash-lite:generateContent")
+            return httpx.Response(503, text="private data")
+        assert "x-goog-api-key" not in request.headers
+        if host == "api.groq.com":
+            assert request.headers["Authorization"] == "Bearer " + keys["GROQ"]
+            assert body["model"] == "openai/gpt-oss-120b"
+            return httpx.Response(429)
+        assert host == "openrouter.ai"
+        assert request.headers["Authorization"] == "Bearer " + keys["OPENROUTER"]
+        assert body["model"] == "openrouter/free"
+        assert body["provider"]["max_price"] == {"prompt": 0, "completion": 0, "request": 0}
+        assert body["messages"][1]["content"] == "private prompt"
+        return chat_reply()
+
+    with transport(handler):
+        assert ask_ai("private prompt") == "ok"
+    assert hosts == ["generativelanguage.googleapis.com"] * 4 + ["api.groq.com", "openrouter.ai"]
+    assert delays == [2, 4, 8]
+    for private in [*keys.values(), "private data", "private prompt"]:
+        assert private not in caplog.text
+
+
+def test_retry_after_and_no_replay_after_success(monkeypatch, transport, delays):
+    monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
+    replies = iter([httpx.Response(503, headers={"Retry-After": "5"}), chat_reply()])
+    with transport(lambda _: next(replies)):
+        assert ask_ai("request") == "ok"
+    assert delays == [5]
+
+
+@pytest.mark.parametrize("status", [400, 401, 402, 403, 404, 413, 429, 503])
+def test_fail_fast_or_long_retry_after(monkeypatch, transport, delays, status):
+    monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
+    calls = []
+
+    def handler(request):
+        calls.append(request.url.host)
+        return httpx.Response(status, headers={"Retry-After": "900"})
+
+    with transport(handler), pytest.raises(ProviderError):
+        ask_ai("request")
+    assert calls == ["openrouter.ai"]
+    assert not delays
+
+
+def test_explicit_filter_stops_fallback(monkeypatch, transport):
+    monkeypatch.setenv("GEMINI_API_KEY", secrets.token_hex())
+    monkeypatch.setenv("GEMINI_FREE_TIER_CONFIRMED", "true")
+    monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
+
+    def handler(request):
+        assert request.url.host == "generativelanguage.googleapis.com"
+        return httpx.Response(200, json={"promptFeedback": {"blockReason": "SAFETY"}})
+
+    with transport(handler), pytest.raises(ProviderError) as error:
+        ask_ai("request")
+    assert error.value.code == "ai_blocked"
 
 
 @pytest.fixture
@@ -50,7 +154,7 @@ def test_unconfigured_workflow_keeps_project_state(
     monkeypatch, provider_workflow, db, project_id, status, step, credential
 ):
     if credential is not None:
-        monkeypatch.setenv("OPENAI_API_KEY", credential)
+        monkeypatch.setenv("OPENROUTER_API_KEY", credential)
     project = db.get(Project, project_id)
     project.status, project.workflow_step = status, step
     if status == "Completed":
@@ -81,7 +185,7 @@ def test_workflow_reports_safe_provider_failure(
     monkeypatch, provider_workflow, transport, caplog, status, code
 ):
     key = secrets.token_hex()
-    monkeypatch.setenv("OPENAI_API_KEY", key)
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
     with transport(lambda request: httpx.Response(status, text=f"private upstream error {key}")):
         response = provider_workflow()
     assert response.status_code == 503
@@ -92,7 +196,7 @@ def test_workflow_reports_safe_provider_failure(
 
 
 def test_provider_timeout_is_safe(monkeypatch, provider_workflow, transport):
-    monkeypatch.setenv("OPENAI_API_KEY", secrets.token_hex())
+    monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
 
     def timeout(request):
         raise httpx.ReadTimeout("private timeout detail", request=request)
@@ -109,7 +213,7 @@ def test_workflow_retries_after_provider_setup(
 ):
     assert provider_workflow().json()["code"] == "ai_not_configured"
     key = secrets.token_hex()
-    monkeypatch.setenv("OPENAI_API_KEY", key)
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
     calls = []
 
     def handler(request):
@@ -121,7 +225,7 @@ def test_workflow_retries_after_provider_setup(
     with transport(handler):
         response = provider_workflow()
     assert response.status_code == 200
-    assert calls == ["api.openai.com"] * 5
+    assert calls == ["openrouter.ai"] * 5
     project = db.get(Project, project_id)
     assert (project.status, project.workflow_step) == ("Completed", "Completed")
     assert db.scalars(select(AgentOutput.agent_name).order_by(AgentOutput.id)).all() == [
@@ -136,6 +240,7 @@ def test_workflow_retries_after_provider_setup(
 def test_gemini_skips_private_thoughts(monkeypatch, transport):
     key = secrets.token_hex()
     monkeypatch.setenv("GEMINI_API_KEY", key)
+    monkeypatch.setenv("GEMINI_FREE_TIER_CONFIRMED", "true")
 
     def handler(request):
         assert request.url.host == "generativelanguage.googleapis.com"
@@ -163,17 +268,18 @@ def test_gemini_skips_private_thoughts(monkeypatch, transport):
 
 
 def test_fallback_keeps_credentials_separate_and_logs_safe(monkeypatch, transport, caplog):
-    keys = {provider: secrets.token_hex() for provider in ("OPENAI", "DEEPSEEK")}
+    keys = {provider: secrets.token_hex() for provider in ("GROQ", "OPENROUTER")}
+    monkeypatch.setenv("GROQ_FREE_TIER_CONFIRMED", "true")
     for provider, key in keys.items():
         monkeypatch.setenv(f"{provider}_API_KEY", key)
     calls = []
 
     def handler(request):
         calls.append(request.url.host)
-        if request.url.host == "api.openai.com":
-            assert request.headers["Authorization"] == "Bearer " + keys["OPENAI"]
-            return httpx.Response(401, text=keys["OPENAI"])
-        assert request.headers["Authorization"] == "Bearer " + keys["DEEPSEEK"]
+        if request.url.host == "api.groq.com":
+            assert request.headers["Authorization"] == "Bearer " + keys["GROQ"]
+            return httpx.Response(401, text=keys["GROQ"])
+        assert request.headers["Authorization"] == "Bearer " + keys["OPENROUTER"]
         assert json.loads(request.content)["messages"][0]["role"] == "system"
         return httpx.Response(
             200,
@@ -189,7 +295,7 @@ def test_fallback_keeps_credentials_separate_and_logs_safe(monkeypatch, transpor
 
     with transport(handler):
         assert ask_ai("request") == "ok"
-    assert calls == ["api.openai.com", "api.deepseek.com"]
+    assert calls == ["api.groq.com", "openrouter.ai"]
     assert all(key not in caplog.text for key in keys.values())
 
 
@@ -202,7 +308,7 @@ def test_fallback_keeps_credentials_separate_and_logs_safe(monkeypatch, transpor
     ],
 )
 def test_no_partial_or_empty_assistant_messages(monkeypatch, transport, choice):
-    monkeypatch.setenv("OPENAI_API_KEY", secrets.token_hex())
+    monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
     hosts = []
 
     def handler(request):
@@ -211,7 +317,7 @@ def test_no_partial_or_empty_assistant_messages(monkeypatch, transport, choice):
 
     with transport(handler), pytest.raises(ProviderError):
         ask_ai("request")
-    assert hosts == ["api.openai.com"]
+    assert hosts == ["openrouter.ai"]
 
 
 def test_local_project_generator_is_confined_to_its_directory(tmp_path, monkeypatch, mock_ai):

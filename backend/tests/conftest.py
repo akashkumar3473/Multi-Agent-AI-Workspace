@@ -28,8 +28,9 @@ os.environ["SECRET_KEY"] = secrets.token_hex(48)
 os.environ["ALGORITHM"] = "HS256"
 os.environ["CORS_ORIGINS"] = "http://localhost:5173"
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
-for key in ("OPENAI_API_KEY", "DEEPSEEK_API_KEY", "GEMINI_API_KEY"):
-    os.environ.pop(key, None)
+for provider in ("GEMINI", "GROQ", "OPENROUTER", "OPENAI", "DEEPSEEK"):
+    os.environ.pop(provider + "_API_KEY", None)
+    os.environ.pop(provider + "_FREE_TIER_CONFIRMED", None)
 
 from database.database import Base, SessionLocal, engine  # noqa: E402
 from main import app  # noqa: E402
@@ -71,7 +72,8 @@ def clean_database(isolated_database):
 @pytest.fixture
 def mock_ai(monkeypatch):
     fake = Mock(return_value="Mock assistant response")
-    monkeypatch.setenv("OPENAI_API_KEY", "local-test-only")
+    monkeypatch.setenv("GEMINI_API_KEY", "local-test-only")
+    monkeypatch.setenv("GEMINI_FREE_TIER_CONFIRMED", "true")
     monkeypatch.setattr(ai_provider, "get_client", lambda: pytest.fail("unexpected provider call"))
     monkeypatch.setattr(ai_provider, "ask_ai", fake)
     return fake

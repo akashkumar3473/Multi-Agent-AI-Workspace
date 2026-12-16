@@ -24,13 +24,27 @@ os.environ.update(
     SECRET_KEY=secrets.token_hex(42),
     DATABASE_URL="sqlite:///" + (Path(tmp.name) / "web.db").as_posix(),
 )
-for name in ["GEMINI", "OPENAI", "DEEPSEEK"]:
+for name in ["GEMINI", "GROQ", "OPENROUTER", "OPENAI", "DEEPSEEK"]:
     os.environ.pop(name + "_API_KEY", None)
 import main  # noqa: E402
 from services import ai_provider  # noqa: E402
 
+research_failed = threading.Event()
+architecture_generated = threading.Event()
+
+
+def unexpected_client():
+    raise AssertionError("Browser tests must never call external AI providers")
+
 
 def fake(prompt, *, system=""):
+    if "RESUME_DEMO" in prompt:
+        if "software analyst" in system and not research_failed.is_set():
+            research_failed.set()
+            raise ai_provider.ProviderError()
+        if "software architect" in system:
+            assert not architecture_generated.is_set(), "Resume repeated a saved agent"
+            architecture_generated.set()
     if "FAIL_DEMO" in prompt:
         raise ai_provider.ProviderError()
     if "TITLE:" in system:
@@ -44,7 +58,9 @@ def fake(prompt, *, system=""):
     return "## Team calendar\n\nThe team shares a weekly calendar.\n\n- Review availability\n- Confirm timezone settings\n\n![No external tracking](https://untrusted.invalid/image.png)"
 
 
-os.environ["OPENAI_API_KEY"] = "local-browser-test-only"
+os.environ["GEMINI_API_KEY"] = "local-browser-test-only"
+os.environ["GEMINI_FREE_TIER_CONFIRMED"] = "true"
+ai_provider.get_client = unexpected_client
 ai_provider.ask_ai = fake
 dist = repo / "frontend/dist"
 app = FastAPI(lifespan=main.lifespan)

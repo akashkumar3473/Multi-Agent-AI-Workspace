@@ -2,18 +2,19 @@
 
 import json
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
 
 from fastapi import HTTPException
 from models.agent_output import AgentOutput
 from models.project import Project
+from models.workflow_checkpoint import WorkflowCheckpoint
 from services import ai_provider
 from services.coding_service import generate_coding_plan
 from services.documentation_service import generate_documentation
 from services.gemini_service import generate_architecture, generate_research
 from services.testing_service import generate_test_plan
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.orm import Session
 
 
@@ -104,6 +105,12 @@ def run_stage(db: Session, project: Project, step: str) -> None:
     db.commit()
 
 
+def next_step(outputs: dict[str, str]) -> str:
+    if not ("research" in outputs or "architecture" in outputs):
+        return "Research + Architecture"
+    return next((step.title() for step in STAGES if step not in outputs), "Documentation")
+
+
 def run_project(db: Session, project: Project) -> dict[str, str]:
     if project.status == "Running":
         raise HTTPException(409, "Workflow already running")
@@ -111,34 +118,58 @@ def run_project(db: Session, project: Project) -> dict[str, str]:
     ai_provider.require_providers()
     project_id, owner, brief = project.id, project.user_id, project_brief(project)
     target = update(Project).where(Project.id == project_id, Project.user_id == owner)
-    claim = target.where(or_(Project.status != "Running", Project.status.is_(None)))
-    if (
-        db.execute(claim.values(status="Running", workflow_step="Research + Architecture")).rowcount
-        != 1
-    ):
+    # Claim the project atomically before loading this attempt's private results.
+    resume = project.status == "Failed"
+    claim = target.where(Project.status == project.status)
+    if db.execute(claim.values(status="Running")).rowcount != 1:
         db.rollback()
         raise HTTPException(409, "Workflow already running")
+
+    checkpoint = WorkflowCheckpoint
+    belongs = checkpoint.project_id == project_id
+    if resume:
+        outputs = dict(db.execute(select(checkpoint.step, checkpoint.output).where(belongs)).all())
+    else:
+        db.execute(delete(checkpoint).where(belongs))
+        outputs = {}
+    active = target.where(Project.status == "Running")
+    db.execute(active.values(workflow_step=next_step(outputs)))
     db.commit()
 
-    outputs: dict[str, str] = {}
-    active = target.where(Project.status == "Running")
+    def record(step: str, text: str):
+        outputs[step] = text
+        db.add(checkpoint(project_id=project_id, step=step, output=text))
+        if db.execute(active.values(workflow_step=next_step(outputs))).rowcount != 1:
+            raise HTTPException(409, "Workflow no longer active")
+        # Commit before the next provider call and release the database connection.
+        db.commit()
+
     try:
-        # Only these two stages depend solely on the brief. Neither uses the session.
-        with ThreadPoolExecutor(max_workers=1) as pool:
-            architecture = pool.submit(generate, "architecture", brief, {})
-            outputs["research"] = generate("research", brief, {})
-            outputs["architecture"] = architecture.result()
-        for step in ("coding", "testing", "documentation"):
-            if db.execute(active.values(workflow_step=step.title())).rowcount != 1:
-                raise HTTPException(404, "Project no longer available")
-            db.commit()
-            outputs[step] = generate(step, brief, outputs)
+        opening = [s for s in ("research", "architecture") if s not in outputs]
+        if len(opening) == 2:
+            # Workers never share the SQLAlchemy session. Save the successful sibling
+            # even if the other agent failed first.
+            failed = []
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                futures = {pool.submit(generate, s, brief, {}): s for s in opening}
+                for future in as_completed(futures):
+                    if future.exception() is not None:
+                        failed.append(future)
+                    else:
+                        record(futures[future], future.result())
+            if failed:
+                failed[0].result()  # Re-raise after all successful steps have been saved.
+
+        for step in STAGES:
+            if step not in outputs:
+                record(step, generate(step, brief, outputs))
 
         # Publish a complete set in one transaction. Never discard a previous run.
         if db.execute(active.values(status="Completed", workflow_step="Completed")).rowcount != 1:
             raise HTTPException(404, "Project no longer available")
-        for step, text in outputs.items():
-            save_output(db, project_id, step, text)
+        for step in STAGES:
+            save_output(db, project_id, step, outputs[step])
+        db.execute(delete(checkpoint).where(belongs))
         db.commit()
         return outputs
     except Exception:

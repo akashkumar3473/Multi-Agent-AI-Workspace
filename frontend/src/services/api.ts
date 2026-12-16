@@ -75,7 +75,11 @@ api.interceptors.response.use(undefined, (error: unknown) => {
 const providerMessages = new Map([
   [
     "ai_not_configured",
-    "AI is not set up. The workspace owner must add a Gemini, OpenAI, or DeepSeek API key on the server.",
+    "AI is not set up. Ask the workspace owner to configure a free Gemini, Groq, or OpenRouter key.",
+  ],
+  [
+    "ai_free_tier_unconfirmed",
+    "The workspace owner must confirm a free Gemini or Groq plan on the server or add an OpenRouter key.",
   ],
   [
     "ai_access_denied",
@@ -87,12 +91,14 @@ const providerMessages = new Map([
   ],
   [
     "ai_rate_limited",
-    "The AI provider reached a request or quota limit. Wait before retrying or check the provider quota.",
+    "The free request limit was reached. Try again after the quota resets.",
   ],
   [
     "ai_billing_required",
-    "The AI provider requires billing or credits. Ask the workspace owner to check the provider account.",
+    "The provider requires payment. Ask the workspace owner to check the free plan settings.",
   ],
+  ["ai_blocked", "The AI provider declined this request. Review the project instructions."],
+  ["ai_incomplete", "The AI response was cut short. Try again later."],
   ["ai_timeout", "The AI provider took too long to respond. Try again later."],
   ["ai_unavailable", "The AI provider could not complete the request. Try again later."],
 ]);

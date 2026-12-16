@@ -3,7 +3,9 @@ from dependencies.auth_dependency import get_current_user, get_owned_project
 from fastapi import APIRouter, Depends, HTTPException
 from models.agent_output import AgentOutput
 from models.project import Project
+from models.workflow_checkpoint import WorkflowCheckpoint
 from schemas.project_schema import ProjectCreate, ProjectResponse
+from services.project_workflow import STAGES
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -40,7 +42,24 @@ def get_projects(
         .where(Project.user_id == current_user["user_id"])
         .order_by(Project.id.desc())
     )
-    return db.execute(projects).mappings().all()
+    rows = db.execute(projects).mappings().all()
+    # Only fetch step names for the signed-in user, never draft contents or one query per project.
+    saved: dict[int, set[str]] = {}
+    if any(row.status in ("Running", "Failed") for row in rows):
+        steps = (
+            select(WorkflowCheckpoint.project_id, WorkflowCheckpoint.step)
+            .join(Project)
+            .where(Project.user_id == current_user["user_id"])
+        )
+        for project_id, step in db.execute(steps):
+            saved.setdefault(project_id, set()).add(step)
+    return [
+        {
+            **row,
+            "checkpoint_steps": [s.title() for s in STAGES if s in saved.get(row.id, ())],
+        }
+        for row in rows
+    ]
 
 
 @router.delete("/delete/{project_id}")

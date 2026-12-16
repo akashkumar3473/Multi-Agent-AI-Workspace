@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from pydantic import BaseModel, ConfigDict, StringConstraints
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 
 class ProjectCreate(BaseModel):
@@ -19,3 +19,4 @@ class ProjectResponse(BaseModel):
     status: str | None
     workflow_step: str | None
     user_id: int
+    checkpoint_steps: list[str] = Field(default_factory=list)
