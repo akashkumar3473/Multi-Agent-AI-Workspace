@@ -27,7 +27,7 @@ services:
       python -m pip install -r backend/requirements.txt
       (
         cd frontend
-        unset SECRET_KEY DATABASE_URL GEMINI_API_KEY OPENAI_API_KEY DEEPSEEK_API_KEY
+        unset SECRET_KEY DATABASE_URL GEMINI_API_KEY GROQ_API_KEY OPENROUTER_API_KEY OPENAI_API_KEY DEEPSEEK_API_KEY
         npm ci --include=dev --no-audit --no-fund
         VITE_API_URL=/api npm run build
         test -s dist/index.html
