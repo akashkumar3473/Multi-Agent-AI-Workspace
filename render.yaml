@@ -101,6 +101,25 @@ services:
 
       asyncio.run(smoke())
       PY
+      python - <<'PY'
+      import httpx, logging
+      from services import ai_provider as ai
+      logging.disable(logging.CRITICAL)
+      with ai.get_client() as client:
+          for name, call, key in ai.require_providers():
+              if name not in ("GROQ", "OPENROUTER"):
+                  continue
+              try:
+                  reply = call(client, key, "Reply with one word.", "Respond with the word READY.")
+                  text = (reply or "").strip()
+                  result = ("PASS" if text.upper().strip(".*!")=="READY" else "OTHER_TEXT") if text else "EMPTY"
+              except httpx.HTTPStatusError as e:
+                  result = "HTTP_" + str(e.response.status_code)
+              except Exception as e:
+                  result = "FAIL_" + type(e).__name__
+              print("WORKSPACE_PROVIDER_CHECK", name, result, flush=True)
+      print("WORKSPACE_PROVIDER_CHECK FINISHED", flush=True)
+      PY
       )
     startCommand: >-
       cd backend && exec python -m uvicorn render_entry:app --host 0.0.0.0 --port "$PORT" --workers 1 --no-access-log
