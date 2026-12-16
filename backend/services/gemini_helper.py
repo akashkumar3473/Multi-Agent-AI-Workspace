@@ -1,13 +1,10 @@
-import os
-from urllib.parse import quote
-
 import httpx
+from services.provider_errors import BlockedResponse, IncompleteResponse
 
 
 def ask_gemini(client: httpx.Client, key: str, system: str, prompt: str) -> str:
-    model = quote(os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite", safe="")
     response = client.post(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
         headers={"x-goog-api-key": key},
         json={
             "systemInstruction": {"parts": [{"text": system}]},
@@ -16,8 +13,13 @@ def ask_gemini(client: httpx.Client, key: str, system: str, prompt: str) -> str:
         },
     )
     response.raise_for_status()
-    candidate = response.json()["candidates"][0]
+    body = response.json()
+    if body.get("promptFeedback", {}).get("blockReason"):
+        raise BlockedResponse()
+    candidate = body["candidates"][0]
+    if candidate.get("finishReason") in {"SAFETY", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII", "RECITATION"}:
+        raise BlockedResponse()
     if candidate.get("finishReason") != "STOP":
-        raise ValueError("Incomplete Gemini response")
+        raise IncompleteResponse()
     parts = candidate["content"]["parts"]
     return "".join(part.get("text", "") for part in parts if not part.get("thought"))

@@ -110,6 +110,12 @@
   overflow: hidden;
   margin-top: 5px;
 }
+.row-title .saved-steps {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.875rem;
+  color: var(--green);
+}
 .row-title button:hover {
   color: var(--green);
   text-decoration: underline;

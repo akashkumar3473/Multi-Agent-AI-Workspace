@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { LuDownload, LuFileArchive, LuSend } from "react-icons/lu";
-import { downloadProject, type Output, type Project } from "../services/projects";
+import { canResume, downloadProject, type Output, type Project } from "../services/projects";
 import api, { apiError } from "../services/api";
 import Markdown from "./Markdown";
 
@@ -132,6 +132,12 @@ export default function ProjectDetails({
         </>
       )}
       <h3>Agent outputs</h3>
+      {canResume(project) && (
+        <p>
+          Saved steps will be reused when you resume at {project.workflow_step}. New outputs appear
+          here once all five steps finish.
+        </p>
+      )}
       {error ? (
         <p role="alert" className="form-error">
           {error}{" "}
@@ -141,7 +147,7 @@ export default function ProjectDetails({
         </p>
       ) : outputs === null ? (
         <p role="status">Loading outputs…</p>
-      ) : outputs.length === 0 ? (
+      ) : outputs.length === 0 && !canResume(project) ? (
         <p>Outputs will appear after a successful workflow.</p>
       ) : (
         outputs.map((item, i) => (
