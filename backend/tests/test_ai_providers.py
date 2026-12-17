@@ -2,12 +2,18 @@
 
 import json
 import secrets
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+from threading import Barrier
 
 import httpx
 import pytest
 from models.agent_output import AgentOutput
 from models.project import Project
+from models.user import User
 from services import ai_provider
+from services.ai_context import ai_scope
 from services.ai_provider import ProviderError, ask_ai
 from services.file_generator import generate_file
 from services.project_generator import ProjectGenerator
@@ -17,6 +23,8 @@ from sqlalchemy import select
 @pytest.fixture(autouse=True)
 def delays(monkeypatch):
     waits = []
+    monkeypatch.setattr(ai_provider, "_cooldowns", {})
+    monkeypatch.setattr(ai_provider, "monotonic", lambda: 100 + sum(waits))
     monkeypatch.setattr(ai_provider, "sleep", waits.append)
     monkeypatch.setattr(ai_provider.random, "uniform", lambda *_: 0)
     return waits
@@ -97,12 +105,118 @@ def test_transient_retries_then_two_backups(monkeypatch, transport, delays, capl
         assert private not in caplog.text
 
 
-def test_retry_after_and_no_replay_after_success(monkeypatch, transport, delays):
+@pytest.mark.parametrize("status", [429, 503])
+def test_retry_after_and_no_replay_after_success(monkeypatch, transport, delays, status):
     monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
-    replies = iter([httpx.Response(503, headers={"Retry-After": "5"}), chat_reply()])
+    replies = iter([httpx.Response(status, headers={"Retry-After": "5"}), chat_reply()])
     with transport(lambda _: next(replies)):
         assert ask_ai("request") == "ok"
     assert delays == [5]
+
+
+def test_retries_report_progress_and_skip_quota_on_cooldown(
+    monkeypatch, transport, delays, auth, db, client
+):
+    monkeypatch.setenv("GROQ_API_KEY", secrets.token_hex())
+    monkeypatch.setenv("GROQ_FREE_TIER_CONFIRMED", "true")
+    monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
+    replies = iter([
+        httpx.Response(503), httpx.Response(429, headers={"Retry-After": "60"}),
+        chat_reply("first"), chat_reply("second"), chat_reply("third"),
+    ])
+    progress = []
+    account = db.scalar(select(User.id))
+    db.close()
+    with transport(lambda _: next(replies)), ai_scope(account, lambda db, *event: progress.append(event)):
+        assert ask_ai("request") == "first"
+        assert ask_ai("next stage") == "second"
+        assert delays == [2]
+        delays.append(60)  # Advance the clock past Groq's cooldown.
+        assert ask_ai("final stage") == "third"
+    assert client.get("/quota", headers=auth).json()["used"] == 5
+    assert progress == [
+        ("GROQ", 0, None), ("GROQ", 1, 2), ("GROQ", 1, None),
+        ("OPENROUTER", 1, None), ("OPENROUTER", 0, None), ("GROQ", 0, None),
+    ]
+
+
+def test_hooks_cannot_be_swallowed_as_invalid_responses(monkeypatch):
+    monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
+    monkeypatch.setattr(ai_provider, "get_client", lambda: pytest.fail("unexpected request"))
+
+    def fail(name, retry):
+        raise ValueError("reservation failed")
+
+    monkeypatch.setattr(ai_provider, "before_attempt", fail)
+    with pytest.raises(ValueError, match="reservation failed"):
+        ask_ai("request")
+
+
+def test_all_providers_limited_use_earliest_deadline_and_allow_new_key(
+    monkeypatch, transport, delays
+):
+    key = secrets.token_hex()
+    monkeypatch.setenv("GROQ_API_KEY", secrets.token_hex())
+    monkeypatch.setenv("GROQ_FREE_TIER_CONFIRMED", "true")
+    monkeypatch.setenv("OPENROUTER_API_KEY", key)
+
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 1, 1, tzinfo=tz)
+
+    monkeypatch.setattr(ai_provider, "datetime", Clock)
+    later = format_datetime(Clock.now(timezone.utc) + timedelta(seconds=40), usegmt=True)
+    replies = iter([
+        httpx.Response(429, headers={"Retry-After": later}),
+        httpx.Response(429, headers={"Retry-After": "100"}),
+        chat_reply(),
+    ])
+    with transport(lambda _: next(replies)):
+        with pytest.raises(ProviderError) as first:
+            ask_ai("request")
+        assert first.value.code == "ai_rate_limited"
+        assert first.value.retry_after == 40
+        assert key not in repr(ai_provider._cooldowns)
+        assert not delays
+        delays.append(2.5)
+        with pytest.raises(ProviderError) as second:
+            ask_ai("still blocked")
+        assert second.value.retry_after == 38
+        monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
+        assert ask_ai("new credential") == "ok"
+
+
+@pytest.mark.parametrize("header", ["NaN", "invalid-date", "-10", "1e309"])
+def test_invalid_rate_limit_hints_use_bounded_backoff(monkeypatch, transport, delays, header):
+    monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
+    with transport(lambda _: httpx.Response(429, headers={"Retry-After": header})):
+        with pytest.raises(ProviderError) as exc:
+            ask_ai("request")
+        assert delays == [2, 4, 8]
+        assert exc.value.retry_after == ai_provider.DEFAULT_COOLDOWN
+
+
+def test_parallel_limits_cannot_shorten_cooldown(monkeypatch, transport):
+    monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
+    overlap = Barrier(2, timeout=5)
+    hints = iter(["90", "1e300"])
+
+    def handler(request):
+        hint = next(hints)
+        overlap.wait()
+        return httpx.Response(429, headers={"Retry-After": hint})
+
+    def request():
+        with pytest.raises(ProviderError) as exc:
+            ask_ai("request")
+        return exc.value.retry_after
+
+    with transport(handler), ThreadPoolExecutor(max_workers=2) as pool:
+        workers = [pool.submit(request) for _ in range(2)]
+        for worker in workers:
+            assert worker.result() >= 90
+        assert request() == ai_provider.MAX_COOLDOWN
 
 
 @pytest.mark.parametrize("status", [400, 401, 402, 403, 404, 413, 429, 503])
@@ -143,6 +257,26 @@ def provider_workflow(monkeypatch, client, auth, project_id):
         return client.post(f"/workflow/run/{project_id}", headers=auth)
 
     return run
+
+
+def test_cooldown_preflight_preserves_completed_workflow(
+    monkeypatch, provider_workflow, transport, project_id, db, client, auth
+):
+    monkeypatch.setenv("OPENROUTER_API_KEY", secrets.token_hex())
+    project = db.get(Project, project_id)
+    project.status = project.workflow_step = "Completed"
+    db.commit()
+    with transport(lambda _: httpx.Response(429, headers={"Retry-After": "60"})):
+        with pytest.raises(ProviderError):
+            ask_ai("limited")
+    response = provider_workflow()
+    assert response.status_code == 503
+    assert response.json()["code"] == "ai_rate_limited"
+    assert response.json()["retry_after"] == 60
+    assert response.headers["Retry-After"] == "60"
+    assert client.get("/quota", headers=auth).json()["used"] == 0
+    db.refresh(project)
+    assert (project.status, project.workflow_step) == ("Completed", "Completed")
 
 
 @pytest.mark.parametrize(

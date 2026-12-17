@@ -91,8 +91,11 @@ const providerMessages = new Map([
   ],
   [
     "ai_rate_limited",
-    "The free request limit was reached. Try again after the quota resets.",
+    "The AI provider reached its request limit.",
   ],
+  ["ai_quota_exceeded", "You reached your daily AI request limit."],
+  ["workflow_interrupted", "The workflow was interrupted. Retry to continue."],
+  ["workflow_failed", "The workflow stopped unexpectedly. Try again."],
   [
     "ai_billing_required",
     "The provider requires payment. Ask the workspace owner to check the free plan settings.",
@@ -103,6 +106,30 @@ const providerMessages = new Map([
   ["ai_unavailable", "The AI provider could not complete the request. Try again later."],
 ]);
 
+export function localTime(value: string) {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return "";
+  return date.toLocaleString(undefined, {
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    second: "2-digit",
+  });
+}
+
+export function providerMessage(code: string | null, retryAt?: string | null) {
+  const message = code && providerMessages.get(code);
+  if (!message) return "";
+  if (retryAt && Date.parse(retryAt) > Date.now()) {
+    return message + " Try again after " + localTime(retryAt) + ".";
+  }
+  if (retryAt && code === "ai_rate_limited") return message + " You can try again now.";
+  if (code === "ai_rate_limited") return message + " Wait a moment and try again.";
+  if (code === "ai_quota_exceeded") return message + " Requests reset at midnight UTC.";
+  return message;
+}
+
 export function apiError(error: unknown, fallback: string): string {
   if (!axios.isAxiosError(error)) return fallback;
   if (error.code === "ECONNABORTED" || error.code === "ETIMEDOUT") {
@@ -110,7 +137,14 @@ export function apiError(error: unknown, fallback: string): string {
   }
   if (error.code === "ERR_NETWORK") return "Unable to reach the server. Check your connection.";
   const status = error.response?.status;
-  if (status === 503) return providerMessages.get(error.response?.data?.code) ?? fallback;
+  if (status === 429 || (status && status >= 500)) {
+    const { code, retry_after } = error.response?.data ?? {};
+    const retry = typeof retry_after === "number" && retry_after > 0 && retry_after <= 86400
+      ? new Date(Date.now() + retry_after * 1000).toISOString()
+      : null;
+    const message = providerMessage(code, retry);
+    if (message) return message;
+  }
   if (status === 429) return "Too many requests. Wait a moment and try again.";
   if (status === 422) return "Check the required fields and try again.";
   if (status && status >= 500) return fallback;

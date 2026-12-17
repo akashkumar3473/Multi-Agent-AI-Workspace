@@ -28,6 +28,7 @@ os.environ["SECRET_KEY"] = secrets.token_hex(48)
 os.environ["ALGORITHM"] = "HS256"
 os.environ["CORS_ORIGINS"] = "http://localhost:5173"
 os.environ["PYTHON_DOTENV_DISABLED"] = "1"
+os.environ.pop("AI_DAILY_REQUEST_LIMIT", None)
 for provider in ("GEMINI", "GROQ", "OPENROUTER", "OPENAI", "DEEPSEEK"):
     os.environ.pop(provider + "_API_KEY", None)
     os.environ.pop(provider + "_FREE_TIER_CONFIRMED", None)

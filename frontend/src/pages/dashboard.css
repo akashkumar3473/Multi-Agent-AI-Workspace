@@ -25,8 +25,48 @@
 .dashboard-heading h1 {
   margin-top: 6px;
 }
+.dashboard-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  column-gap: 22px;
+}
 .dashboard-heading .primary {
   min-height: 44px;
+}
+.request-usage {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 0.88rem;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.request-usage > svg {
+  color: var(--green);
+  font-size: 19px;
+}
+.request-usage strong {
+  font-weight: 570;
+}
+.request-usage small {
+  display: block;
+  font-size: 0.82rem;
+}
+.request-usage .icon-btn {
+  margin-left: auto;
+}
+.request-usage button svg {
+  font-size: 15px;
+}
+.request-usage[data-exhausted="true"] :is(svg, strong),
+.dashboard .quota-warning {
+  color: var(--amber);
+}
+.quota-warning {
+  padding: 10px 14px;
+  border-left: 3px solid currentColor;
+  background: color-mix(in srgb, var(--amber) 7%, var(--panel));
+  font-size: 0.94rem;
 }
 .section-heading span {
   white-space: nowrap;
@@ -110,11 +150,16 @@
   overflow: hidden;
   margin-top: 5px;
 }
-.row-title .saved-steps {
+.row-title .saved-steps,
+.row-title .saved-failure {
   display: block;
   margin-top: 4px;
   font-size: 0.875rem;
   color: var(--green);
+}
+.row-title .saved-failure {
+  color: var(--danger);
+  overflow-wrap: anywhere;
 }
 .row-title button:hover {
   color: var(--green);
@@ -187,6 +232,37 @@
 .pipeline h2 {
   flex-shrink: 0;
 }
+.pipeline {
+  container-type: inline-size;
+}
+.workflow-progress {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 0.86rem;
+  font-variant-numeric: tabular-nums;
+}
+.workflow-progress progress {
+  flex: 1;
+  min-width: 0;
+  height: 6px;
+  appearance: none;
+  background: var(--line);
+  border: 0;
+  overflow: hidden;
+  border-radius: 99px;
+}
+.workflow-progress progress::-webkit-progress-bar {
+  background: var(--line);
+}
+.workflow-progress progress::-webkit-progress-value {
+  background: var(--green);
+}
+.workflow-progress progress::-moz-progress-bar {
+  background: var(--green);
+}
 .pipeline ol {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -194,6 +270,7 @@
 }
 .pipeline li {
   display: grid;
+  align-content: start;
   justify-items: center;
   position: relative;
   text-align: center;
@@ -211,9 +288,15 @@
 .pipeline strong {
   font-weight: 570;
 }
-.pipeline small {
+.pipeline small,
+.stage-provider {
   display: block;
   font-size: 0.84rem;
+}
+.stage-provider {
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.8rem;
 }
 .stage-icon {
   display: grid;
@@ -419,6 +502,15 @@
   }
 }
 @media (max-width: 1000px) {
+  .dashboard-heading {
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+    row-gap: 18px;
+  }
+  .request-usage {
+    grid-column: 1 / -1;
+    grid-row: 2;
+  }
   .analytics {
     grid-template-columns: 1fr;
   }
@@ -467,6 +559,17 @@
   .counts strong {
     font-size: 1.4rem;
   }
+  .section-heading {
+    flex-wrap: wrap;
+  }
+  .section-heading h2 {
+    max-width: calc(100% - 48px);
+  }
+  .section-heading .btn {
+    padding-inline: 9px;
+  }
+}
+@container (max-width: 610px) {
   .pipeline ol {
     display: flex;
     flex-direction: column;
@@ -478,11 +581,16 @@
     gap: 14px;
     text-align: left;
   }
-  .pipeline li > div + div {
+  .stage-description {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     flex: 1;
+    column-gap: 5px;
+  }
+  .stage-provider {
+    width: 100%;
   }
   .pipeline li:not(:last-child):before {
     left: 20px;
@@ -491,20 +599,11 @@
     border-left: 1px dashed var(--line);
     width: 0;
   }
-  .section-heading {
-    flex-wrap: wrap;
-  }
-  .section-heading h2 {
-    max-width: calc(100% - 48px);
-  }
   .pipeline .section-heading {
     display: block;
   }
   .pipeline .section-heading span {
     display: block;
     margin-top: 6px;
-  }
-  .section-heading .btn {
-    padding-inline: 9px;
   }
 }

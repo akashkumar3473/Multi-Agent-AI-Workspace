@@ -1,5 +1,14 @@
 import { useEffect, useRef, useState } from "react";
-import api, { apiError } from "./api";
+import axios from "axios";
+import api, { apiError, providerMessage } from "./api";
+import { useQuota, type Quota } from "./quota";
+
+interface Attempt {
+  step: string;
+  provider: string;
+  retries: number;
+  retry_at: string | null;
+}
 
 export interface Project {
   id: number;
@@ -8,6 +17,9 @@ export interface Project {
   status: string;
   workflow_step: string;
   checkpoint_steps: string[];
+  error_code: string | null;
+  retry_at: string | null;
+  attempts: Attempt[];
 }
 
 export interface Output {
@@ -31,6 +43,23 @@ export function canResume(project: Project) {
   return project.status === "Failed" && Boolean(project.checkpoint_steps?.length);
 }
 
+export function workflowError(project: Project, quota?: Quota | null) {
+  if (project.status !== "Failed") return "";
+  if (project.error_code === "ai_quota_exceeded" && quota && quota.remaining !== 0) {
+    return "This run reached your daily request limit. Requests are available again.";
+  }
+  return providerMessage(project.error_code, project.retry_at) || "The workflow stopped. Try again.";
+}
+
+// A dropped connection or gateway timeout doesn't tell us whether a run started.
+// Reconcile with the server before offering a second POST.
+function uncertain(error: unknown) {
+  if (!axios.isAxiosError(error)) return false;
+  const response = error.response;
+  return !response || response.status === 408 || response.status === 409 ||
+    (response.status >= 500 && !response.data?.code);
+}
+
 export async function downloadProject(id: number, kind: "report" | "export") {
   const { data } = await api.get<Blob>(`/${kind}/${id}`, { responseType: "blob" });
   const link = document.createElement("a");
@@ -47,11 +76,13 @@ export function useProjects() {
   const [events, setEvents] = useState<Notice[]>([]);
   const [revision, setRevision] = useState(0);
   const [currentRun, setCurrentRun] = useState<number | null>(null);
+  const [verifying, setVerifying] = useState<number | null>(null);
   const [latest, setLatest] = useState<number | null>(null);
   const [deleting, setDeleting] = useState<number | null>(null);
   const lock = useRef(false);
   const serial = useRef(0);
-  const previous = useRef(new Map<number, string>());
+  const previous = useRef(new Map<number, Project>());
+  const usage = useQuota(currentRun !== null || projects.some(isRunning));
 
   function notify(message: string, type: Notice["type"] = "info") {
     const event = {
@@ -71,17 +102,28 @@ export function useProjects() {
     const controller = new AbortController();
     const { signal } = controller;
     let timer: number;
+    let failures = 0;
     async function load() {
       try {
-        const { data } = await api.get<Project[]>("/projects/all", { signal });
+        const { data } = await api.get<Project[]>("/projects/all", { signal, timeout: 20000 });
         if (signal.aborted) return;
+        if (!Array.isArray(data)) throw new Error("Invalid projects response");
+        failures = 0;
         for (const p of data) {
           const old = previous.current.get(p.id);
-          if (old && old !== p.workflow_step && isRunning(p)) {
+          if (old && old.workflow_step !== p.workflow_step && isRunning(p)) {
             notify(p.title + " · " + p.workflow_step);
+          } else if (p.id !== currentRun && old && isRunning(old) && !isRunning(p)) {
+            if (p.status === "Completed") notify(p.title + " completed", "success");
+            if (p.status === "Failed") notify(p.title + " · " + workflowError(p), "error");
+          } else if (p.id === verifying) {
+            notify(p.title + (isRunning(p)
+              ? " is still running."
+              : " · Check the latest status and outputs before starting another run."));
           }
         }
-        previous.current = new Map(data.map((p) => [p.id, p.workflow_step]));
+        if (verifying !== null) setVerifying(null);
+        previous.current = new Map(data.map((p) => [p.id, p]));
         setProjects(data);
         setError("");
         if (currentRun !== null || data.some(isRunning)) {
@@ -89,17 +131,25 @@ export function useProjects() {
         }
       } catch (cause) {
         if (signal.aborted) return;
-        setError(apiError(cause, "Projects could not be loaded."));
+        const pending = currentRun !== null || verifying !== null ||
+          Array.from(previous.current.values()).some(isRunning);
+        const retry = uncertain(cause) && (pending || failures < 3);
+        setError(retry
+          ? "Project updates paused. Reconnecting automatically…"
+          : apiError(cause, "Projects could not be loaded."));
+        if (retry) timer = window.setTimeout(load, 2500 * 2 ** Math.min(failures++, 3));
       } finally {
         if (!signal.aborted) setLoading(false);
       }
     }
     timer = window.setTimeout(load, 0);
+    window.addEventListener("online", refresh);
     return () => {
+      window.removeEventListener("online", refresh);
       controller.abort();
       window.clearTimeout(timer);
     };
-  }, [revision, currentRun]);
+  }, [revision, currentRun, verifying]);
 
   async function create(title: string, description: string) {
     const { data } = await api.post<{ project_id: number }>("/projects/create", {
@@ -112,7 +162,7 @@ export function useProjects() {
   }
 
   async function remove(project: Project) {
-    if (deleting !== null || isRunning(project) || currentRun === project.id) return;
+    if (deleting !== null || isRunning(project) || currentRun === project.id || verifying === project.id) return;
     if (!window.confirm(`Delete “${project.title}” and all its outputs? This cannot be undone.`))
       return;
     setDeleting(project.id);
@@ -129,7 +179,7 @@ export function useProjects() {
   }
 
   async function run(project: Project) {
-    if (lock.current || isRunning(project)) return;
+    if (lock.current || verifying !== null || error || usage.exhausted || isRunning(project)) return;
     lock.current = true;
     setCurrentRun(project.id);
     setLatest(project.id);
@@ -140,10 +190,17 @@ export function useProjects() {
     );
     try {
       await api.post(`/workflow/run/${project.id}`, {}, { timeout: 480000 });
+      previous.current.delete(project.id);
       notify(project.title + " completed", "success");
     } catch (cause) {
-      const message = apiError(cause, "Could not verify the workflow result. Refresh before retrying.");
-      notify(project.title + " · " + message, "error");
+      if (uncertain(cause)) {
+        setVerifying(project.id);
+        notify(project.title + " · Checking workflow status…");
+      } else {
+        previous.current.delete(project.id);
+        const message = apiError(cause, "Could not verify the workflow result. Check project status.");
+        notify(project.title + " · " + message, "error");
+      }
     } finally {
       lock.current = false;
       setCurrentRun(null);
@@ -151,11 +208,13 @@ export function useProjects() {
     }
   }
   return {
+    ...usage,
     projects,
     loading,
     error,
     events,
     currentRun,
+    verifying,
     latest,
     deleting,
     refresh,

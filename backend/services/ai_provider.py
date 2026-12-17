@@ -5,11 +5,13 @@ import os
 import random
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
-from math import isfinite
+from hashlib import sha256
+from math import ceil, isfinite
 from threading import Lock
 from time import monotonic, sleep
 
 import httpx
+from services.ai_context import before_attempt, on_retry
 from services.free_chat import ask_groq, ask_openrouter
 from services.gemini_helper import ask_gemini
 from services.provider_errors import BlockedResponse, IncompleteResponse
@@ -22,6 +24,8 @@ PROVIDERS = (
 )
 RETRY_DELAYS = (2, 4, 8)
 RETRY_STATUSES = {408, 429, 500, 502, 503, 504}
+DEFAULT_COOLDOWN = 30
+MAX_COOLDOWN = 24 * 60 * 60
 HTTP_CODES = {
     401: "ai_access_denied",
     403: "ai_access_denied",
@@ -32,18 +36,27 @@ HTTP_CODES = {
 }
 _client: httpx.Client | None = None
 _client_lock = Lock()
+_cooldown_lock = Lock()
+_cooldowns: dict[str, tuple[bytes, float]] = {}
 
 
 class ProviderError(Exception):
     """A request failed without a usable reply. Never include upstream content."""
 
-    def __init__(self, message: str = "AI service unavailable", *, code: str = "ai_unavailable"):
+    def __init__(
+        self,
+        message: str = "AI service unavailable",
+        *,
+        code: str = "ai_unavailable",
+        retry_after: int | None = None,
+    ):
         super().__init__(message)
         self.code = code
+        self.retry_after = retry_after
 
 
 def require_providers():
-    """Check configuration locally, without sending a prompt or consuming quota."""
+    """Check configuration and known limits before a workflow claims a project."""
     configured = []
     unconfirmed = False
     for name, provider in PROVIDERS:
@@ -59,6 +72,7 @@ def require_providers():
         configured.append((name, provider, key))
     if not configured:
         raise ProviderError(code="ai_free_tier_unconfirmed" if unconfirmed else "ai_not_configured")
+    _check_cooldowns(configured)
     return configured
 
 
@@ -82,6 +96,31 @@ def close_client() -> None:
         if _client is not None:
             _client.close()
             _client = None
+    with _cooldown_lock:
+        _cooldowns.clear()
+
+
+def _cooldown_until(name: str, key: str, seconds: float = 0) -> float:
+    """Read or extend a process-local 429 cooldown. Keep one fingerprint per provider."""
+    fingerprint = sha256(key.encode()).digest()
+    with _cooldown_lock:
+        now = monotonic()
+        previous, until = _cooldowns.get(name, (None, 0))
+        if previous != fingerprint or until <= now:
+            until = 0
+        if seconds > 0:
+            # Parallel responses can arrive out of order. Respect the longest wait.
+            until = max(until, now + min(seconds, MAX_COOLDOWN))
+            _cooldowns[name] = (fingerprint, until)
+        return until
+
+
+def _check_cooldowns(providers) -> None:
+    # A zero deadline means at least one route is available.
+    earliest = min(_cooldown_until(name, key) for name, _, key in providers)
+    remaining = ceil(earliest - monotonic())
+    if remaining > 0:
+        raise ProviderError(code="ai_rate_limited", retry_after=remaining)
 
 
 def _retry_after(response: httpx.Response) -> float:
@@ -108,9 +147,15 @@ def ask_ai(prompt: str, *, system: str = "You are CodeForge AI, a software assis
     providers = require_providers()
     for index, (name, provider, key) in enumerate(providers):
         while True:
+            if _cooldown_until(name, key):
+                code = "ai_rate_limited"
+                break
             code = "ai_unavailable"
             transient = False
             retry_after = 0
+            # A skipped provider must never cost a quota slot. Keep quota and
+            # progress errors outside the response parsing exception handlers.
+            before_attempt(name, retry)
             try:
                 result = provider(get_client(), key, system, prompt)
                 if isinstance(result, str) and result.strip():
@@ -140,15 +185,23 @@ def ask_ai(prompt: str, *, system: str = "You are CodeForge AI, a software assis
             except (ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
                 logger.warning("%s invalid response (%s)", name, type(error).__name__)
 
-            if not transient or retry >= len(RETRY_DELAYS):
-                break
-            delay = max(RETRY_DELAYS[retry], retry_after) + random.uniform(0, 0.25)
-            if monotonic() + delay > retry_deadline:
+            delay = 0
+            if transient and retry < len(RETRY_DELAYS):
+                delay = max(RETRY_DELAYS[retry], retry_after) + random.uniform(0, 0.25)
+                if monotonic() + delay > retry_deadline:
+                    delay = 0
+            if code == "ai_rate_limited":
+                _cooldown_until(name, key, retry_after or delay or DEFAULT_COOLDOWN)
+            if not delay:
                 break  # Skip to a different provider rather than ignoring a long Retry-After.
             retry += 1
             logger.info("%s retry %d in %.2fs", name, retry, delay)
+            on_retry(name, retry, delay)
             sleep(delay)
 
         failures.add(code)
 
-    raise ProviderError(code=failures.pop() if len(failures) == 1 else "ai_unavailable")
+    code = failures.pop() if len(failures) == 1 else "ai_unavailable"
+    if code == "ai_rate_limited":
+        _check_cooldowns(providers)
+    raise ProviderError(code=code)

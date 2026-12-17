@@ -10,11 +10,12 @@ from api import (
     chat,
     export,
     project,
+    quota,
     report,
     research,
     stream,
 )
-from database.database import Base, engine
+from database.database import Base, SessionLocal, engine
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
@@ -28,7 +29,8 @@ from routes import (
     testing,
     workflow,
 )
-from services import ai_provider
+from services import ai_provider, ai_quota
+from services.workflow_progress import track_legacy_runs
 from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from utils.jwt_handler import validate_jwt_config
@@ -39,8 +41,11 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     validate_jwt_config()
+    ai_quota.validate_config()
     try:
         Base.metadata.create_all(bind=engine)
+        with SessionLocal.begin() as db:
+            track_legacy_runs(db)
     except SQLAlchemyError:
         raise RuntimeError(
             "Database setup failed. Check DATABASE_URL and database permissions."
@@ -60,6 +65,7 @@ app = FastAPI(
 )
 
 app.include_router(auth.router, prefix="/auth", tags=["Authentication"])
+app.include_router(quota.router)
 app.include_router(project.router, prefix="/projects", tags=["Projects"])
 app.include_router(agent_output.router, prefix="/agent-output", tags=["Agent Output"])
 app.include_router(research.router, prefix="/research", tags=["Research Agent"])
@@ -86,6 +92,7 @@ app.add_middleware(
     allow_origins=[o.strip().rstrip("/") for o in origins if o.strip() not in ("", "*")],
     allow_methods=["GET", "POST", "DELETE"],
     allow_headers=["Authorization", "Content-Type"],
+    expose_headers=["Retry-After"],
 )
 
 
@@ -96,14 +103,33 @@ async def invalid_request(request: Request, exc: RequestValidationError):
     return JSONResponse({"detail": detail}, status_code=422)
 
 
+@app.exception_handler(ai_quota.QuotaExceeded)
+async def quota_reached(request: Request, exc: ai_quota.QuotaExceeded):
+    return JSONResponse(
+        {
+            "code": "ai_quota_exceeded",
+            "detail": "Daily AI request limit reached. Your allowance resets at midnight UTC.",
+            "retry_after": exc.retry_after,
+        },
+        headers={"Retry-After": str(exc.retry_after)},
+        status_code=429,
+    )
+
+
 @app.exception_handler(ai_provider.ProviderError)
 async def provider_failure(request: Request, exc: ai_provider.ProviderError):
     logger.warning("AI service unavailable (%s)", exc.code)
+    body = {
+        "code": exc.code,
+        "detail": "AI service unavailable. Check the configured providers or retry later.",
+    }
+    headers = {}
+    if exc.retry_after:
+        headers["Retry-After"] = str(exc.retry_after)
+        body["retry_after"] = exc.retry_after
     return JSONResponse(
-        {
-            "code": exc.code,
-            "detail": "AI service unavailable. Check the configured providers or retry later.",
-        },
+        body,
+        headers=headers,
         status_code=503,
     )
 

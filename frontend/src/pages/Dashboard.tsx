@@ -4,20 +4,54 @@ import {
   LuArrowUpRight,
   LuFolder,
   LuFolderPlus,
+  LuGauge,
   LuPlay,
   LuPlus,
+  LuRefreshCw,
   LuTrash2,
   LuX,
 } from "react-icons/lu";
 import Sidebar from "../components/Sidebar";
 import ExecutionConsole from "../components/ExecutionConsole";
 import NotificationCenter from "../components/NotificationCenter";
-import { canResume, isRunning, useProjects, type Project } from "../services/projects";
-import { apiError } from "../services/api";
+import { canResume, isRunning, useProjects, workflowError, type Project } from "../services/projects";
+import type { Quota } from "../services/quota";
+import { apiError, localTime } from "../services/api";
 import "./dashboard.css";
 
 const ProjectDetails = lazy(() => import("../components/ProjectDetails"));
 const AnalyticsDashboard = lazy(() => import("../components/AnalyticsDashboard"));
+
+function RequestUsage({ quota, refresh }: { quota?: Quota | null; refresh: () => void }) {
+  return (
+    <section
+      className="request-usage"
+      aria-label="Daily AI requests"
+      data-exhausted={quota?.remaining === 0}
+    >
+      <LuGauge aria-hidden />
+      <div aria-live="polite">
+        {quota ? (
+          <>
+            <strong>
+              {quota.limit === null
+                ? `${quota.used} AI requests today`
+                : `${quota.remaining} of ${quota.limit} AI requests left`}
+            </strong>
+            <small>
+              Resets <time dateTime={quota.resets_at}>{localTime(quota.resets_at)}</time>
+            </small>
+          </>
+        ) : (
+          <small>{quota === null ? "AI usage unavailable" : "Checking AI usage…"}</small>
+        )}
+      </div>
+      <button className="icon-btn" aria-label="Refresh AI usage" title="Refresh AI usage" onClick={refresh}>
+        <LuRefreshCw aria-hidden />
+      </button>
+    </section>
+  );
+}
 
 function Dialog({
   title,
@@ -135,10 +169,12 @@ function ProjectRow({
 }) {
   const running = isRunning(project);
   const requested = state.currentRun === project.id;
+  const checking = state.verifying === project.id;
   const status = project.status || "Pending";
   const resume = canResume(project);
   const action = resume ? "Resume workflow" : status === "Completed" ? "Run again" : "Run workflow";
   const starting = resume ? "Resuming…" : "Starting…";
+  const failure = workflowError(project, state.quota);
   return (
     <li className="project">
       <div className="row-title">
@@ -155,6 +191,7 @@ function ProjectRow({
               {project.checkpoint_steps.length} of 5 steps saved · Resume at {project.workflow_step}
             </small>
           )}
+          {failure && <small className="saved-failure">{failure}</small>}
         </div>
       </div>
       <span className="status" data-state={status}>
@@ -163,11 +200,13 @@ function ProjectRow({
       <div className="row-actions">
         <button
           className="btn secondary"
-          disabled={state.currentRun !== null || running || state.deleting === project.id}
+          disabled={state.currentRun !== null || state.verifying !== null || running ||
+            state.deleting === project.id || state.exhausted || !!state.error}
+          aria-describedby={state.exhausted ? "quota-warning" : undefined}
           onClick={() => state.run(project)}
         >
           <LuPlay />
-          {running ? "Running…" : requested ? starting : action}
+          {checking ? "Checking…" : running ? "Running…" : requested ? starting : action}
         </button>
         <button className="btn" onClick={view}>
           Outputs
@@ -178,7 +217,7 @@ function ProjectRow({
         </button>
         <button
           aria-label={"Delete " + project.title}
-          disabled={running || requested || state.deleting !== null}
+          disabled={running || requested || checking || state.deleting !== null}
           className="icon-btn delete"
           onClick={() => state.remove(project)}
         >
@@ -217,11 +256,18 @@ export default function Dashboard() {
               <p className="eyebrow">Workspace</p>
               <h1>{views[view]}</h1>
             </div>
+            <RequestUsage quota={state.quota} refresh={state.refreshQuota} />
             <button className="btn primary" onClick={() => setCreating(true)}>
               <LuPlus />
               New project
             </button>
           </header>
+          {state.exhausted && (
+            <p className="quota-warning" id="quota-warning" role="status">
+              Daily AI limit reached. You can run workflows again after the reset. Saved steps and
+              previous outputs are still available.
+            </p>
+          )}
           {error && (
             <div role="alert" className="form-error">
               {error}{" "}
@@ -269,7 +315,7 @@ export default function Dashboard() {
                         ))}
                       </select>
                     </label>
-                    <ProjectDetails project={selected} key={selected.id} />
+                    <ProjectDetails project={selected} key={selected.id} quota={state.quota} />
                   </>
                 )
               ) : (
@@ -328,7 +374,13 @@ export default function Dashboard() {
         {detail && (
           <Dialog wide title={detail.title} close={() => setDetailsId(null)}>
             <Suspense fallback={<p role="status">Loading details…</p>}>
-              <ProjectDetails project={detail} key={detail.id} assistant />
+              <ProjectDetails
+                project={detail}
+                key={detail.id}
+                assistant
+                quota={state.quota}
+                refreshQuota={state.refreshQuota}
+              />
             </Suspense>
           </Dialog>
         )}

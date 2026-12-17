@@ -9,6 +9,7 @@ import threading
 import time
 from pathlib import Path
 
+import httpx
 import uvicorn
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
@@ -21,6 +22,7 @@ tmp = tempfile.TemporaryDirectory()
 os.environ.update(
     PYTHON_DOTENV_DISABLED="1",
     ALGORITHM="HS256",
+    AI_DAILY_REQUEST_LIMIT="25",
     SECRET_KEY=secrets.token_hex(42),
     DATABASE_URL="sqlite:///" + (Path(tmp.name) / "web.db").as_posix(),
 )
@@ -31,13 +33,19 @@ from services import ai_provider  # noqa: E402
 
 research_failed = threading.Event()
 architecture_generated = threading.Event()
+coding_retried = threading.Event()
 
 
-def unexpected_client():
+def offline(request):
     raise AssertionError("Browser tests must never call external AI providers")
 
 
-def fake(prompt, *, system=""):
+def fake(client, key, system, prompt):
+    if "RETRY_DEMO" in prompt and "full-stack" in system and not coding_retried.is_set():
+        coding_retried.set()
+        httpx.Response(
+            503, request=httpx.Request("POST", "https://test.invalid"), headers={"Retry-After": "5"}
+        ).raise_for_status()
     if "RESUME_DEMO" in prompt:
         if "software analyst" in system and not research_failed.is_set():
             research_failed.set()
@@ -60,8 +68,9 @@ def fake(prompt, *, system=""):
 
 os.environ["GEMINI_API_KEY"] = "local-browser-test-only"
 os.environ["GEMINI_FREE_TIER_CONFIRMED"] = "true"
-ai_provider.get_client = unexpected_client
-ai_provider.ask_ai = fake
+# Exercise the real retry, usage and progress paths without external calls.
+ai_provider._client = httpx.Client(transport=httpx.MockTransport(offline))
+ai_provider.PROVIDERS = (("GEMINI", fake),)
 dist = repo / "frontend/dist"
 app = FastAPI(lifespan=main.lifespan)
 app.mount("/api", main.app)
