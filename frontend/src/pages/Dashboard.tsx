@@ -2,12 +2,15 @@ import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type React
 import { useSearchParams } from "react-router-dom";
 import {
   LuArrowUpRight,
+  LuAudioLines,
   LuFolder,
   LuFolderPlus,
   LuGauge,
+  LuMic,
   LuPlay,
   LuPlus,
   LuRefreshCw,
+  LuSquare,
   LuTrash2,
   LuX,
 } from "react-icons/lu";
@@ -16,6 +19,7 @@ import ExecutionConsole from "../components/ExecutionConsole";
 import NotificationCenter from "../components/NotificationCenter";
 import { canResume, isRunning, useProjects, workflowError, type Project } from "../services/projects";
 import type { Quota } from "../services/quota";
+import useDictation from "../services/useDictation";
 import { apiError, localTime } from "../services/api";
 import "./dashboard.css";
 
@@ -91,6 +95,19 @@ function Dialog({
   );
 }
 
+const voiceLanguages = new Map([
+  ["en-IN", "English (India)"],
+  ["hi-IN", "Hindi (India)"],
+  ["en-US", "English (US)"],
+  ["en-GB", "English (UK)"],
+]);
+const defaultLanguage = navigator.language || "en-IN";
+if (!voiceLanguages.has(defaultLanguage)) {
+  voiceLanguages.set(defaultLanguage, `Device (${defaultLanguage})`);
+}
+
+const limits = { title: 200, description: 20000 };
+
 function NewProject({
   create,
   close,
@@ -100,12 +117,47 @@ function NewProject({
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [draft, setDraft] = useState({ title: "", description: "" });
+  const [language, setLanguage] = useState(defaultLanguage);
+  const voice = useDictation();
+
+  function edit(field: keyof typeof draft, text: string) {
+    setDraft((previous) => ({ ...previous, [field]: text }));
+  }
+
+  function fieldLabel(field: keyof typeof draft, label: string) {
+    const active = voice.active?.field === field;
+    const finishing = voice.active?.phase === "finishing";
+    return (
+      <div className="project-field-heading">
+        <label htmlFor={`project-${field}`}>{label}</label>
+        {voice.supported && (
+          <button
+            type="button"
+            className="dictate"
+            data-active={active}
+            aria-label={active ? "Stop listening" : `Dictate ${label.toLowerCase()}`}
+            aria-describedby="voice-privacy"
+            disabled={busy || (active ? finishing : !!voice.active)}
+            onClick={() => {
+              if (active) return voice.stop();
+              setError("");
+              voice.start(field, language, draft[field], limits[field], (text) => edit(field, text));
+            }}
+          >
+            {active ? <LuSquare aria-hidden fill="currentColor" /> : <LuMic aria-hidden />}
+            {active ? (finishing ? "Finishing…" : "Stop") : "Dictate"}
+          </button>
+        )}
+      </div>
+    );
+  }
+
   async function submit(e: FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    if (busy) return;
-    const data = new FormData(e.currentTarget);
-    const title = String(data.get("title")).trim();
-    const description = String(data.get("description")).trim();
+    if (busy || voice.active) return;
+    const title = draft.title.trim();
+    const description = draft.description.trim();
     if (!title || !description) return setError("Enter a project title and description.");
     setBusy(true);
     try {
@@ -124,30 +176,73 @@ function NewProject({
       }}
     >
       <form className="new-project" onSubmit={submit}>
-        <label>
-          Project title
-          <input name="title" placeholder="e.g. Team calendar" maxLength={200} required />
-        </label>
-        <label>
-          Description
+        {voice.supported ? (
+          <div className="voice-settings">
+            <div className="voice-language">
+              <label htmlFor="voice-language"><LuAudioLines aria-hidden /> Voice language</label>
+              <select
+                id="voice-language"
+                value={language}
+                disabled={busy || !!voice.active}
+                onChange={(event) => setLanguage(event.target.value)}
+              >
+                {Array.from(voiceLanguages, ([code, name]) => (
+                  <option key={code} value={code}>{name}</option>
+                ))}
+              </select>
+            </div>
+            <p id="voice-privacy">Your browser may send audio to its speech service. Review the text before creating your project.</p>
+          </div>
+        ) : (
+          <small>Voice input is unavailable in this browser. You can type both fields.</small>
+        )}
+        <div>
+          {fieldLabel("title", "Project title")}
+          <input
+            id="project-title"
+            name="title"
+            placeholder="e.g. Team calendar"
+            maxLength={limits.title}
+            required
+            readOnly={busy || voice.active?.field === "title"}
+            value={draft.title}
+            onChange={(event) => edit("title", event.target.value)}
+          />
+        </div>
+        <div>
+          {fieldLabel("description", "Description")}
           <textarea
+            id="project-description"
             name="description"
             placeholder="What should it do, who is it for, and what constraints matter?"
-            maxLength={20000}
+            maxLength={limits.description}
             rows={6}
             required
+            readOnly={busy || voice.active?.field === "description"}
+            value={draft.description}
+            onChange={(event) => edit("description", event.target.value)}
           />
-        </label>
-        {error && (
+        </div>
+        {voice.active && (
+          <div className="voice-status" role="status">
+            <LuAudioLines aria-hidden />
+            {voice.active.phase === "starting"
+              ? "Waiting for microphone access…"
+              : voice.active.phase === "finishing"
+                ? "Finishing dictation…"
+                : `Listening for the project ${voice.active.field}…`}
+          </div>
+        )}
+        {(error || voice.error) && (
           <p className="form-error" role="alert">
-            {error}
+            {error || voice.error}
           </p>
         )}
         <div className="actions">
           <button type="button" className="btn secondary" onClick={close} disabled={busy}>
             Cancel
           </button>
-          <button className="btn primary" disabled={busy}>
+          <button className="btn primary" disabled={busy || !!voice.active}>
             {busy ? "Creating…" : "Create project"}
           </button>
         </div>

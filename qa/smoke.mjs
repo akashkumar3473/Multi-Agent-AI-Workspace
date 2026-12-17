@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { checkVoice } from "./voice.mjs";
 const browser = await chromium.launch({
   executablePath:
     process.env.CHROME_PATH ||
@@ -21,8 +22,8 @@ await page.route("**/*", (route) => {
 const button = (name) => page.getByRole("button", { name, exact: true });
 const createProject = async (title, description) => {
   await button("New project").click();
-  await page.getByLabel("Project title").fill(title);
-  await page.getByLabel("Description").fill(description);
+  await page.getByRole("textbox", { name: "Project title", exact: true }).fill(title);
+  await page.getByRole("textbox", { name: "Description", exact: true }).fill(description);
   await page
     .getByRole("dialog")
     .getByRole("button", { name: "Create project" })
@@ -82,6 +83,7 @@ try {
   await usage.getByText("25 of 25 AI requests left").waitFor();
   await check("registration and login");
   await show("empty");
+  await checkVoice(page, { button, check, show });
   await createProject(
     "Team calendar",
     "Build a shared calendar for a distributed team with multiple time zones.",
