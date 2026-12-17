@@ -1,17 +1,22 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { LuDownload, LuFileArchive, LuSend } from "react-icons/lu";
-import { canResume, downloadProject, type Output, type Project } from "../services/projects";
+import { canResume, downloadProject, workflowError, type Output, type Project } from "../services/projects";
+import type { Quota } from "../services/quota";
 import api, { apiError } from "../services/api";
 import Markdown from "./Markdown";
 
-function Assistant({ id }: { id: number }) {
+function Assistant({ id, exhausted, refreshQuota }: {
+  id: number;
+  exhausted: boolean;
+  refreshQuota?: () => void;
+}) {
   const [history, setHistory] = useState<{ question: string; answer: string }[]>([]);
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   async function ask(event: FormEvent) {
     event.preventDefault();
-    if (!question.trim() || busy) return;
+    if (!question.trim() || busy || exhausted) return;
     setBusy(true);
     setError("");
     try {
@@ -24,6 +29,7 @@ function Assistant({ id }: { id: number }) {
       setError(apiError(cause, "The assistant is unavailable. Try again later."));
     } finally {
       setBusy(false);
+      refreshQuota?.();
     }
   }
   return (
@@ -50,7 +56,8 @@ function Assistant({ id }: { id: number }) {
             {error}
           </p>
         )}
-        <button className="btn primary" disabled={busy || !question.trim()}>
+        {exhausted && !error && <p role="status">Daily AI request limit reached.</p>}
+        <button className="btn primary" disabled={busy || exhausted || !question.trim()}>
           <LuSend />
           {busy ? "Asking…" : "Ask AI"}
         </button>
@@ -62,15 +69,20 @@ function Assistant({ id }: { id: number }) {
 export default function ProjectDetails({
   project,
   assistant = false,
+  quota,
+  refreshQuota,
 }: {
   project: Project;
   assistant?: boolean;
+  quota?: Quota | null;
+  refreshQuota?: () => void;
 }) {
   const [outputs, setOutputs] = useState<Output[] | null>(null);
   const [error, setError] = useState("");
   const [downloadError, setDownloadError] = useState("");
   const [busy, setBusy] = useState(false);
   const [retry, setRetry] = useState(0);
+  const failure = workflowError(project, quota);
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
@@ -120,6 +132,7 @@ export default function ProjectDetails({
           </button>
         </div>
       </div>
+      {failure && <p className="form-error">{failure}</p>}
       {downloadError && (
         <p className="form-error" role="alert">
           {downloadError}
@@ -128,7 +141,7 @@ export default function ProjectDetails({
       {assistant && (
         <>
           <p className="description">{project.description}</p>
-          <Assistant id={project.id} />
+          <Assistant id={project.id} exhausted={quota?.remaining === 0} refreshQuota={refreshQuota} />
         </>
       )}
       <h3>Agent outputs</h3>

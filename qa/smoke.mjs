@@ -78,6 +78,8 @@ try {
   await page.locator("#password").fill(password);
   await page.locator("#password").press("Enter");
   await page.getByText("Start your first project").waitFor();
+  const usage = page.getByRole("region", { name: "Daily AI requests" });
+  await usage.getByText("25 of 25 AI requests left").waitFor();
   await check("registration and login");
   await show("empty");
   await createProject(
@@ -86,6 +88,7 @@ try {
   );
   await button("Run workflow").dblclick();
   await button("Run again").waitFor();
+  await usage.getByText("20 of 25 AI requests left").waitFor();
   assert.equal(
     requests.filter((i) => i.startsWith("/api/workflow/run/")).length,
     1,
@@ -197,12 +200,35 @@ try {
   await page.reload();
   await button("Resume workflow").waitFor();
   await check("saved workflow after reload");
+  const progress = page.getByRole("progressbar", { name: "Completed workflow steps" });
+  assert.equal(await progress.getAttribute("value"), "1");
+  await show("saved-progress");
   await button("Resume workflow").click();
   await button("Run again").waitFor();
   assert.deepEqual(await stageStates(), Array(5).fill("Completed"));
   await page.getByText("Resuming RESUME_DEMO at Research…").waitFor();
   await check("resume from failed research with saved architecture");
   await button("Delete RESUME_DEMO").click();
+  await page.getByText("Start your first project").waitFor();
+  await usage.getByText("6 of 25 AI requests left").waitFor();
+  await createProject("RETRY_DEMO", "Recover from a temporary failure.");
+  await button("Run workflow").click();
+  await page.locator(".pipeline").getByText("Retry 1 of 3 scheduled").waitFor();
+  assert.equal(await progress.getAttribute("value"), "2");
+  await check("retry in progress on mobile");
+  await show("retry");
+  await button("Run again").waitFor();
+  await usage.getByText("0 of 25 AI requests left").waitFor();
+  assert.equal(await progress.getAttribute("value"), "5");
+  assert.equal(await button("Run again").isDisabled(), true);
+  await page.getByText("Gemini · 1 retry", { exact: true }).waitFor();
+  await check("account quota exhausted");
+  await page.setViewportSize({ width: 1440, height: 930 });
+  await show("quota");
+  await page.reload();
+  await page.locator("#quota-warning").waitFor();
+  assert.equal(await button("Run again").isDisabled(), true);
+  await button("Delete RETRY_DEMO").click();
   await page.getByText("Start your first project").waitFor();
   await page.evaluate(() => localStorage.setItem("token", "expired"));
   await page.reload();

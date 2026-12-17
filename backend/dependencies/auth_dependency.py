@@ -5,13 +5,14 @@ from fastapi import Depends, HTTPException
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from models.project import Project
 from models.user import User
+from services.ai_context import ai_scope
 from sqlalchemy.orm import Session
 from utils.jwt_handler import decode_access_token
 
 security = HTTPBearer(auto_error=False, bearerFormat="JWT")
 
 
-def get_current_user(
+def authenticated_claims(
     credentials: HTTPAuthorizationCredentials | None = Depends(security),
     db: Session = Depends(get_db),
 ) -> dict:
@@ -28,6 +29,13 @@ def get_current_user(
         detail="Please sign in again",
         headers={"WWW-Authenticate": "Bearer"},
     )
+
+
+async def get_current_user(claims: dict = Depends(authenticated_claims)):
+    # FastAPI copies the request context into synchronous route workers.
+    # The async dependency keeps the scope on the request task until cleanup.
+    with ai_scope(claims["user_id"]):
+        yield claims
 
 
 def require_owned_project(db: Session, project_id: int, current_user: dict) -> Project:
