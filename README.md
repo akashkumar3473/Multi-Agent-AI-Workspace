@@ -2,6 +2,12 @@
 
 Create a project, run five specialized agents, review their outputs and discuss the result in chat. The testing agent drafts a test plan. The application does not run or deploy generated source code.
 
+## Create a project by voice
+
+Open **New project** in a browser that supports [speech recognition](https://developer.mozilla.org/en-US/docs/Web/API/SpeechRecognition) over HTTPS or localhost. Choose the spoken language, then select **Dictate** beside the title or description. Allow microphone access when prompted. Pause after the title or press **Stop** when finished. You can dictate again to add more text. Review both fields and select **Create project** to save.
+
+The browser may send audio to its speech service. CodeForge receives only the title and description when you submit the form. Dictation requires no additional API key and uses no workspace AI requests. Closing the dialog or hiding the tab stops listening. If recognition is unavailable or blocked, both fields still accept typed input.
+
 ## Start locally
 
 Use Python 3.11 and Node.js 24 with npm. The commands below use PowerShell from a clean checkout. Start the backend in one terminal.

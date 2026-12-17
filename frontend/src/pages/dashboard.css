@@ -384,6 +384,81 @@
 .new-project .actions {
   justify-content: flex-end;
 }
+.new-project {
+  gap: 16px;
+}
+.voice-settings {
+  background: var(--subtle);
+  border-radius: 12px;
+  padding: 12px 14px;
+}
+.voice-language,
+.project-field-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 7px;
+}
+.voice-language label,
+.dictate,
+.voice-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--green);
+}
+.voice-language label svg,
+.voice-status svg {
+  font-size: 18px;
+}
+.voice-language select {
+  padding: 6px 10px;
+  font-size: 0.89rem;
+}
+#voice-privacy {
+  font-size: 0.84rem;
+  line-height: 1.45;
+}
+.dictate {
+  min-height: 34px;
+  padding: 5px 11px;
+  background: var(--tint);
+  border-radius: 8px;
+  font-size: 0.86rem;
+  font-weight: 600;
+}
+.dictate svg {
+  font-size: 16px;
+}
+.dictate:not(:disabled):hover {
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+.dictate[data-active="true"] {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 11%, var(--panel));
+}
+.dictate[data-active="true"] svg {
+  font-size: 12px;
+}
+.project-field-heading:has(.dictate[data-active="true"]) + :is(input, textarea) {
+  border-color: var(--green);
+  box-shadow: 0 0 0 2px var(--tint);
+}
+.voice-status {
+  font-weight: 550;
+  font-size: 0.91rem;
+}
+@media (max-width: 420px) {
+  .voice-language select {
+    width: 100%;
+    font-size: 16px;
+  }
+  .new-project textarea {
+    height: 120px;
+  }
+}
 .project-picker select {
   margin-top: 8px;
   min-width: min(100%, 260px);
