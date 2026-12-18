@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 
 // Install before the app loads. Never call a real recognition service or microphone.
 function mockSpeech() {
+  if (window.top !== window) return;
   class Recognition {
     start() {
       window.speech = this;

@@ -7,4 +7,16 @@ export default defineConfig({
     react(),
     tailwindcss(),
   ],
+  build: {
+    rolldownOptions: {
+      output: {
+        codeSplitting: {
+          groups: [
+            { name: "preview-runtime", test: /preview-runtime\.generated\.js/ },
+            { name: "editor-core", test: /node_modules[\\/]@codemirror[\\/](state|view|language|commands)[\\/]/ },
+          ],
+        },
+      },
+    },
+  },
 });

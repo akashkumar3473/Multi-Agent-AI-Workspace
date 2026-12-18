@@ -43,6 +43,11 @@ export function canResume(project: Project) {
   return project.status === "Failed" && Boolean(project.checkpoint_steps?.length);
 }
 
+export function openStudio(id: number) {
+  // A separate history entry lets the browser warn about unsaved edits on Back.
+  window.location.assign(`/dashboard?view=studio&project=${id}`);
+}
+
 export function workflowError(project: Project, quota?: Quota | null) {
   if (project.status !== "Failed") return "";
   if (project.error_code === "ai_quota_exceeded" && quota && quota.remaining !== 0) {

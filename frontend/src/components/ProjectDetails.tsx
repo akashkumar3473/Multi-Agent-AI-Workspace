@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { LuDownload, LuFileArchive, LuSend } from "react-icons/lu";
-import { canResume, downloadProject, workflowError, type Output, type Project } from "../services/projects";
+import { LuCodeXml, LuDownload, LuFileArchive, LuSend } from "react-icons/lu";
+import { canResume, downloadProject, openStudio, workflowError, type Output, type Project } from "../services/projects";
 import type { Quota } from "../services/quota";
 import api, { apiError } from "../services/api";
 import Markdown from "./Markdown";
@@ -122,6 +122,10 @@ export default function ProjectDetails({
           {project.status} · {project.workflow_step}
         </span>
         <div className="actions">
+          <button className="btn studio-entry" onClick={() => openStudio(project.id)}>
+            <LuCodeXml aria-hidden />
+            Open studio
+          </button>
           <button className="btn secondary" disabled={busy} onClick={() => download("report")}>
             <LuDownload />
             Report PDF

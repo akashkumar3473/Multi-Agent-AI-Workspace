@@ -1,0 +1,147 @@
+.studio-explorer {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  display: grid;
+  grid-template-rows: 46px minmax(0, 1fr);
+  background: var(--sidebar);
+}
+.explorer-tools {
+  display: flex;
+  align-items: center;
+  padding: 0 7px 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.explorer-tools h2 {
+  margin-right: auto;
+  font-size: 0.92rem;
+  letter-spacing: -0.01em;
+}
+.explorer-tools .icon-btn {
+  width: 31px;
+  height: 31px;
+  border-radius: 7px;
+}
+.explorer-tools .icon-btn svg {
+  font-size: 16px;
+}
+.explorer-tools .icon-btn:not(:disabled):hover {
+  background: var(--tint);
+}
+.explorer-tools .icon-btn:last-child:not(:disabled):hover {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+}
+.explorer-tree {
+  padding: 9px 6px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  font-size: 0.875rem;
+}
+.explorer-tree p {
+  margin: 8px;
+  color: var(--muted);
+}
+.explorer-tree button {
+  display: flex;
+  gap: 7px;
+  width: 100%;
+  min-height: 32px;
+  align-items: center;
+  padding-right: 9px;
+  border-radius: 6px;
+  outline-offset: -2px;
+}
+.explorer-tree svg {
+  color: var(--muted);
+  font-size: 16px;
+  stroke-width: 1.8;
+}
+.explorer-tree button[aria-expanded] {
+  font-weight: 550;
+}
+.explorer-tree button[aria-expanded] svg:first-child {
+  width: 13px;
+  margin-right: -2px;
+}
+.explorer-tree button[aria-expanded] svg:nth-child(2) {
+  color: var(--green);
+  fill: var(--tint);
+}
+.explorer-tree button:not(:disabled):hover {
+  background: color-mix(in srgb, var(--muted) 10%, transparent);
+}
+.explorer-tree button[aria-current],
+.explorer-tree button[aria-current]:hover {
+  color: var(--green);
+  font-weight: 600;
+  background: var(--tint);
+}
+.explorer-tree button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.explorer-tree button i {
+  flex: none;
+  height: 7px;
+  width: 7px;
+  border-radius: 50%;
+  margin-left: auto;
+  background: var(--amber);
+}
+.explorer-tree .explorer-react {
+  color: color-mix(in srgb, #16add6 68%, var(--ink));
+}
+.explorer-tree .explorer-css {
+  color: color-mix(in srgb, #9b79f0 70%, var(--ink));
+}
+.explorer-tree .explorer-json {
+  color: var(--amber);
+}
+.explorer-tree .explorer-code {
+  color: var(--green);
+}
+.explorer-dialog {
+  margin: auto;
+  width: min(415px, calc(100% - 24px));
+  padding: clamp(16px, 4vw, 24px);
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 24px 80px #07120d29;
+}
+.explorer-dialog label {
+  margin-top: 18px;
+}
+.explorer-dialog input {
+  font-family: var(--mono);
+}
+.explorer-dialog p {
+  margin-top: 9px;
+  font-size: 0.875rem;
+}
+.explorer-dialog p:not(.form-error) {
+  color: var(--muted);
+}
+.explorer-dialog form > div {
+  margin-top: 22px;
+  display: flex;
+  gap: 8px;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+@media (max-width: 900px) {
+  .explorer-tree {
+    font-size: 0.98rem;
+  }
+  .explorer-tree button,
+  .explorer-tools .icon-btn {
+    min-height: 42px;
+  }
+  .explorer-tools .icon-btn {
+    width: 42px;
+  }
+}

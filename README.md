@@ -1,6 +1,17 @@
 # CodeForge AI · Multi-Agent AI Workspace
 
-Create a project, run five specialized agents, review their outputs and discuss the result in chat. The testing agent drafts a test plan. The application does not run or deploy generated source code.
+Create a project, run five specialized agents, review their outputs and discuss the result in chat. The testing agent drafts a test plan. Project Studio lets you edit the generated files and preview the frontend in your browser.
+
+## Edit and preview a project
+
+Choose **Open studio** on a project or in its details. Studio opens your saved files or extracts recognizable files from the latest Coding Agent response. For a project without usable files, choose **Add starter page** or create a file. Older responses may have missing files or imports. The complete original response is still available in Agent outputs.
+
+- **Files** lets you browse, create, rename, move and delete text files. Enter a path such as `src/styles.css` to create folders. Update imports after moving files.
+- **Code** supports syntax highlighting, search, undo and redo. **Suggest edit** sends the open file, its path and your instructions to the configured free AI providers. Remove secrets first. Retries and provider switches count toward your daily allowance. Review the highlighted changes and choose **Apply changes** or **Discard**. AI editing accepts files up to 40,000 characters and instructions up to 4,000 characters.
+- **Preview** reflects unsaved changes. Use **Split** on larger screens or switch tabs on a phone. Test different widths with the desktop, tablet and mobile controls. The isolated preview supports HTML, CSS, JavaScript, React, JSX/TSX and local imports. It restricts external resources and network calls. It cannot run a backend, install packages or check TypeScript types. Use sample data for pages that normally need a server.
+- **Save all** or Ctrl/Cmd+S stores a working copy on the server. Save before leaving or signing out. Each project supports 100 text files, 200,000 characters per file and 1 million characters total. If another tab has saved changes, copy your local edits before reloading. **Download ZIP** exports the project files. Inspect generated code before running it outside the preview.
+
+Rerunning the workflow leaves the saved working copy intact. Reopen Studio and choose **Load generated files** to replace the open files with the latest generated version. This discards unsaved edits after confirmation. Choose **Save all** to replace the stored version. Download a ZIP first if you want to keep both versions.
 
 ## Create a project by voice
 
@@ -92,7 +103,7 @@ The default tests use temporary SQLite. For PostgreSQL set `TEST_DATABASE_URL` t
 
 ### Browser regression
 
-Build with the default same-origin API path. In the checkout root run the following commands to use a local Chrome installation and a disposable backend. The QA dependency is separate from both application environments. On other platforms set `CHROME_PATH` to the browser executable.
+Build with the default same-origin API path. In the checkout root run the following commands to use a local Chrome installation and a disposable backend. The tests use simulated AI responses and exercise file operations, isolated preview, AI review, saving, source export and mobile layouts. The QA dependency is separate from both application environments. On other platforms set `CHROME_PATH` to the browser executable.
 
 ```powershell
 npm install --prefix qa --no-save --no-package-lock playwright-core@1.66.0

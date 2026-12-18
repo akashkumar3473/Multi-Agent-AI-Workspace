@@ -1,0 +1,116 @@
+// Bundled separately. This program runs only inside the isolated preview document.
+import React, { type ComponentType } from 'react'
+import * as ReactDOM from 'react-dom'
+import * as client from 'react-dom/client'
+import * as jsxRuntime from 'react/jsx-runtime'
+import type { PreviewData } from './preview'
+
+type Exports = { default?: ComponentType; App?: ComponentType }
+type Module = { exports: Exports }
+type Factory = (exports: Exports, module: Module, require: (name: string) => unknown) => void
+
+declare global {
+  interface Window {
+    __previewTick: () => void
+    __previewRegister: (path: string, factory: Factory) => void
+  }
+}
+
+function report(error: unknown) {
+  const notice = document.createElement('div')
+  notice.role = 'alert'
+  notice.style.cssText = 'margin:18px;padding:16px;border-radius:10px;color:#8a2e33;background:#fff1ee;font:14px/1.5 system-ui;overflow-wrap:anywhere'
+  const title = document.createElement('strong')
+  title.textContent = 'Preview stopped'
+  const message = document.createElement('pre')
+  message.style.whiteSpace = 'pre-wrap'
+  message.textContent = error instanceof Error ? error.message : String(error)
+  notice.append(title, message, 'Check your code and edit the file to try again.')
+  document.body.replaceChildren(notice)
+}
+
+window.addEventListener('error', event => {
+  event.preventDefault()
+  report(event.error || event.message)
+})
+window.addEventListener('unhandledrejection', event => {
+  event.preventDefault()
+  report(event.reason)
+})
+document.addEventListener('submit', event => event.preventDefault())
+document.addEventListener('click', event => {
+  const link = event.target instanceof Element && event.target.closest('a')
+  if (link && !link.getAttribute('href')?.startsWith('#')) event.preventDefault()
+})
+
+// Catch accidental infinite loops, including in event handlers. Busy code has a
+// fresh budget once it yields to the event loop.
+let deadline = 0
+window.__previewTick = () => {
+  if (!deadline) {
+    deadline = performance.now() + 800
+    setTimeout(() => { deadline = 0 }, 0)
+  }
+  if (performance.now() > deadline) throw new Error('A loop took too long. Check its exit condition.')
+}
+
+function run(data: PreviewData, nonce: string) {
+  const libraries = new Map<string, unknown>([
+    ['react', React], ['react-dom', ReactDOM], ['react-dom/client', client], ['react/jsx-runtime', jsxRuntime],
+  ])
+  const factories = new Map<string, Factory>()
+  const imports = new Map<string, Map<string, string>>()
+  const cache = new Map<string, Module>()
+  window.__previewRegister = (path, factory) => factories.set(path, factory)
+
+  document.body.innerHTML = data.markup
+  for (const sheet of data.styles) {
+    const style = document.createElement('style')
+    style.textContent = sheet
+    document.head.append(style)
+  }
+  for (const { path, code, imports: dependencies } of data.modules) {
+    imports.set(path, new Map(dependencies))
+    // Insert a script node, never interpolate the source into parsed markup.
+    const script = document.createElement('script')
+    script.nonce = nonce
+    script.textContent = `window.__previewRegister(${JSON.stringify(path)}, function(exports, module, require) {\n${code}\n})`
+    document.head.append(script)
+    script.remove()
+  }
+
+  function load(path: string) {
+    const cached = cache.get(path)
+    if (cached) return cached.exports
+    const factory = factories.get(path)
+    if (!factory) throw new Error(`Cannot load ${path}.`)
+    const mod: Module = { exports: {} }
+    cache.set(path, mod)
+    factory(mod.exports, mod, request => {
+      if (libraries.has(request)) return libraries.get(request)
+      const target = imports.get(path)?.get(request)
+      if (!target) throw new Error(`Cannot resolve ${request} in ${path}.`)
+      return load(target)
+    })
+    return mod.exports
+  }
+
+  for (const path of data.scripts) {
+    const exports = load(path)
+    if (path !== data.app) continue
+    const App = exports.default ?? exports.App
+    if (App) {
+      client.createRoot(document.getElementById('root')!, { onUncaughtError: report })
+        .render(React.createElement(App))
+    } else if (/(^|\/)App\.[jt]sx?$/i.test(path)) {
+      throw new Error(`Export your React component as the default export of ${path}.`)
+    }
+  }
+}
+
+try {
+  const payload = document.getElementById('preview-payload')!.textContent!
+  run(JSON.parse(payload), document.currentScript!.nonce!)
+} catch (error) {
+  report(error)
+}
