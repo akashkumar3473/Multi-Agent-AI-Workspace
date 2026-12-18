@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import {
   LuArrowUpRight,
   LuAudioLines,
+  LuCodeXml,
   LuFolder,
   LuFolderPlus,
   LuGauge,
@@ -17,7 +18,7 @@ import {
 import Sidebar from "../components/Sidebar";
 import ExecutionConsole from "../components/ExecutionConsole";
 import NotificationCenter from "../components/NotificationCenter";
-import { canResume, isRunning, useProjects, workflowError, type Project } from "../services/projects";
+import { canResume, isRunning, openStudio, useProjects, workflowError, type Project } from "../services/projects";
 import type { Quota } from "../services/quota";
 import useDictation from "../services/useDictation";
 import { apiError, localTime } from "../services/api";
@@ -302,6 +303,10 @@ function ProjectRow({
         >
           <LuPlay />
           {checking ? "Checking…" : running ? "Running…" : requested ? starting : action}
+        </button>
+        <button className="btn studio-entry" onClick={() => openStudio(project.id)}>
+          <LuCodeXml aria-hidden />
+          Open studio
         </button>
         <button className="btn" onClick={view}>
           Outputs

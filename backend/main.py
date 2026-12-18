@@ -2,6 +2,13 @@ import logging
 import os
 from contextlib import asynccontextmanager
 
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
+
 from api import (
     agent,
     agent_output,
@@ -14,12 +21,9 @@ from api import (
     report,
     research,
     stream,
+    studio,
 )
 from database.database import Base, SessionLocal, engine
-from fastapi import FastAPI, Request
-from fastapi.exceptions import RequestValidationError
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
 from routes import (
     agent_outputs,
     architect,
@@ -31,8 +35,6 @@ from routes import (
 )
 from services import ai_provider, ai_quota
 from services.workflow_progress import track_legacy_runs
-from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
 from utils.jwt_handler import validate_jwt_config
 
 logger = logging.getLogger(__name__)
@@ -80,6 +82,7 @@ app.include_router(report.router)
 app.include_router(export.router)
 app.include_router(assistant.router)
 app.include_router(stream.router)
+app.include_router(studio.router)
 app.include_router(chat.router)
 app.include_router(agent.router)
 

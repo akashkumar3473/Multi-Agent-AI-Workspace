@@ -2,6 +2,7 @@ import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { checkVoice } from "./voice.mjs";
+import { checkStudio } from "./studio.mjs";
 const browser = await chromium.launch({
   executablePath:
     process.env.CHROME_PATH ||
@@ -39,6 +40,11 @@ const show = async (name) => {
 let errors = [],
   requests = [];
 page.on("console", (m) => {
+  // The isolated studio preview must reject this specific same-server request.
+  if (
+    m.text().includes("/studio-network-probe") &&
+    /content security policy/i.test(m.text())
+  ) return;
   if (["error", "warning"].includes(m.type()))
     errors.push(m.text().slice(0, 100));
 });
@@ -80,7 +86,7 @@ try {
   await page.locator("#password").press("Enter");
   await page.getByText("Start your first project").waitFor();
   const usage = page.getByRole("region", { name: "Daily AI requests" });
-  await usage.getByText("25 of 25 AI requests left").waitFor();
+  await usage.getByText("26 of 26 AI requests left").waitFor();
   await check("registration and login");
   await show("empty");
   await checkVoice(page, { button, check, show });
@@ -90,13 +96,15 @@ try {
   );
   await button("Run workflow").dblclick();
   await button("Run again").waitFor();
-  await usage.getByText("20 of 25 AI requests left").waitFor();
+  await usage.getByText("21 of 26 AI requests left").waitFor();
   assert.equal(
     requests.filter((i) => i.startsWith("/api/workflow/run/")).length,
     1,
   );
   await check("project and workflow");
   await show("projects");
+  await checkStudio(page, { button, check, show });
+  await usage.getByText("20 of 26 AI requests left").waitFor();
   await button("Details").click();
   await page.locator("details").first().waitFor();
   assert.equal(await page.locator("details").count(), 5);
@@ -212,7 +220,7 @@ try {
   await check("resume from failed research with saved architecture");
   await button("Delete RESUME_DEMO").click();
   await page.getByText("Start your first project").waitFor();
-  await usage.getByText("6 of 25 AI requests left").waitFor();
+  await usage.getByText("6 of 26 AI requests left").waitFor();
   await createProject("RETRY_DEMO", "Recover from a temporary failure.");
   await button("Run workflow").click();
   await page.locator(".pipeline").getByText("Retry 1 of 3 scheduled").waitFor();
@@ -220,7 +228,7 @@ try {
   await check("retry in progress on mobile");
   await show("retry");
   await button("Run again").waitFor();
-  await usage.getByText("0 of 25 AI requests left").waitFor();
+  await usage.getByText("0 of 26 AI requests left").waitFor();
   assert.equal(await progress.getAttribute("value"), "5");
   assert.equal(await button("Run again").isDisabled(), true);
   await page.getByText("Gemini · 1 retry", { exact: true }).waitFor();

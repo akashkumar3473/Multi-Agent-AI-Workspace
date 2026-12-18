@@ -1,10 +1,19 @@
 import { lazy, Suspense, useSyncExternalStore } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import Login from "./pages/Login";
 import { getSession, subscribeSession } from "./services/api";
 
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const AIWorkspace = lazy(() => import("./pages/AIWorkspace"));
+const Studio = lazy(() => import("./studio/Studio"));
+
+function ProjectPage() {
+  const [params] = useSearchParams();
+  const id = Number(params.get("project"));
+  return params.get("view") === "studio" && Number.isSafeInteger(id) && id > 0
+    ? <Studio key={id} id={id} />
+    : <Dashboard />;
+}
 
 export default function App() {
   const session = useSyncExternalStore(subscribeSession, getSession);
@@ -23,7 +32,7 @@ export default function App() {
           <Route path="/" element={session ? <Navigate replace to="/dashboard" /> : <Login />} />
           <Route
             path="/dashboard"
-            element={session ? <Dashboard /> : <Navigate replace to="/" />}
+            element={session ? <ProjectPage /> : <Navigate replace to="/" />}
           />
           <Route
             path="/workspace"

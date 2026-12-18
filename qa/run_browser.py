@@ -22,7 +22,7 @@ tmp = tempfile.TemporaryDirectory()
 os.environ.update(
     PYTHON_DOTENV_DISABLED="1",
     ALGORITHM="HS256",
-    AI_DAILY_REQUEST_LIMIT="25",
+    AI_DAILY_REQUEST_LIMIT="26",
     SECRET_KEY=secrets.token_hex(42),
     DATABASE_URL="sqlite:///" + (Path(tmp.name) / "web.db").as_posix(),
 )
@@ -41,6 +41,12 @@ def offline(request):
 
 
 def fake(client, key, system, prompt):
+    if "STUDIO_DEMO" in prompt:
+        assert "frontend/src/App.jsx" in prompt and "Draft meeting" in prompt
+        return (
+            'import React from "react";\n'
+            'export default function App() { return <h1>Weekly meeting</h1>; }'
+        )
     if "RETRY_DEMO" in prompt and "full-stack" in system and not coding_retried.is_set():
         coding_retried.set()
         httpx.Response(
@@ -61,7 +67,35 @@ def fake(client, key, system, prompt):
             "```python\nprint('Tuesday')\n```"
         )
     if "full-stack" in system:
-        return "FILE: backend/main.py\nfrom fastapi import FastAPI\napp = FastAPI()"
+        return """FILE: frontend/src/App.jsx
+import React, { useState } from "react";
+import "./schedule.css";
+
+export default function App() {
+  const [count, setCount] = useState(0);
+  return (
+    <section>
+      <h1>Team calendar</h1>
+      <button onClick={() => setCount(count + 1)}>
+        Meetings: {count}
+      </button>
+    </section>
+  );
+}
+
+FILE: frontend/src/schedule.css
+body { font: 16px system-ui; background: #eff7f3; }
+section { padding: 2rem; }
+h1 { color: #165f44; }
+button { background: #165f44; color: white; padding: 12px 18px; border: 0; border-radius: 8px; }
+
+FILE: backend/main.py
+from fastapi import FastAPI
+app = FastAPI()
+
+FILE: README.md
+# Team calendar
+"""
     time.sleep(0.2)
     return "## Team calendar\n\nThe team shares a weekly calendar.\n\n- Review availability\n- Confirm timezone settings\n\n![No external tracking](https://untrusted.invalid/image.png)"
 
