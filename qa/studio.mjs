@@ -5,15 +5,34 @@ async function checkIsolation(page, preview) {
   const frame = page.locator('iframe[title="Live preview"]');
   assert.equal(await frame.getAttribute("sandbox"), "allow-scripts");
   const body = preview.locator("body");
-  const isolated = await body.evaluate(() => {
+  // The frame has its own temporary storage. Neither reads nor writes may
+  // cross the boundary to the signed-in account.
+  const key = "studio-isolation-probe";
+  await page.evaluate((key) => {
+    localStorage.setItem(key, "account");
+    sessionStorage.setItem(key, "session");
+  }, key);
+  const isolated = await body.evaluate((_, key) => {
+    if (localStorage.getItem("token") !== null ||
+        localStorage.getItem(key) !== null || sessionStorage.getItem(key) !== null) return false;
+    localStorage.setItem(key, "preview");
+    sessionStorage.setItem(key, "temporary");
     try {
-      localStorage.getItem("probe");
+      parent.localStorage.getItem(key);
       return false;
     } catch (error) {
-      return error.name === "SecurityError";
+      return error.name === "SecurityError" &&
+        localStorage.getItem(key) === "preview" && sessionStorage.getItem(key) === "temporary";
     }
-  });
+  }, key);
+  const original = await page.evaluate((key) => {
+    const values = [localStorage.getItem(key), sessionStorage.getItem(key)];
+    localStorage.removeItem(key);
+    sessionStorage.removeItem(key);
+    return values;
+  }, key);
   assert.ok(isolated, "The preview must not have access to account storage");
+  assert.deepEqual(original, ["account", "session"]);
   // CORS alone can block reads while still sending the request.
   const probe = new URL("/studio-network-probe", page.url()).href;
   let sent = false;
@@ -32,6 +51,87 @@ async function checkIsolation(page, preview) {
   }, probe);
   await page.unroute(probe, intercept);
   assert.ok(blocked && !sent, "The preview must prevent network requests");
+}
+
+async function checkGamePreview(page, preview, { button, check, show }) {
+  // Recreate a previously generated project without changing the saved calendar.
+  const id = new URL(page.url()).searchParams.get("project");
+  const routeURL = new URL("/api/studio/" + id, page.url()).href;
+  const html = {
+    path: "frontend/index.html",
+    content: `<!DOCTYPE html><html><head>
+      <script src="https://cdn.tailwindcss.com"></script>
+      <script>tailwind.config = { darkMode: "class" }</script>
+      <script src="https://untrusted.invalid/extra.js"></script>
+      </head><body><div id="root"></div>
+      <script type="module" src="/src/main.jsx"></script></body></html>`,
+  };
+  const files = [
+    html,
+    {
+      path: "frontend/src/main.jsx",
+      content: `import { createRoot } from "react-dom/client";
+        import App from "./App.jsx";
+        createRoot(document.getElementById("root")).render(<App />);`,
+    },
+    {
+      path: "frontend/src/App.jsx",
+      content: `import { useState } from "react";
+        export default function App() {
+          const [dark, setDark] = useState(() =>
+            JSON.parse(localStorage.getItem("tictactoe_theme") ?? "true"));
+          const [move, setMove] = useState(() => sessionStorage.getItem("move"));
+          function play() {
+            localStorage.setItem("tictactoe_theme", JSON.stringify(!dark));
+            sessionStorage.setItem("move", "X");
+            setDark(!dark);
+            setMove("X");
+          }
+          return <main className="grid grid-cols-3 gap-2">
+            <button className={move ? "rounded-lg opacity-75" : "rounded-none"} onClick={play}>
+              {dark ? "Dark" : "Light"} {move || "empty"}
+            </button>
+          </main>;
+        }`,
+    },
+  ];
+  const snapshot = (route) => route.fulfill({
+    json: { title: "Tic Tac Toe", files, revision: 1, source_id: 1, latest_id: 1 },
+  });
+  const external = [];
+  const record = (request) => {
+    if (request.url().startsWith("https://")) external.push(request.url());
+  };
+  await page.route(routeURL, snapshot);
+  page.on("request", record);
+  try {
+    await page.reload();
+    const initial = preview.getByRole("button", { name: "Dark empty" });
+    await initial.click();
+    const played = preview.getByRole("button", { name: "Light X" });
+    await played.waitFor();
+    assert.equal(await played.evaluate((el) => getComputedStyle(el).opacity), "0.75");
+    assert.deepEqual(await played.evaluate(() => [
+      localStorage.getItem("tictactoe_theme"), sessionStorage.getItem("move"),
+    ]), ["false", "X"]);
+    const board = preview.locator("main");
+    assert.equal(await board.evaluate((el) => getComputedStyle(el).display), "grid");
+    assert.equal(await board.evaluate((el) =>
+      getComputedStyle(el).gridTemplateColumns.split(" ").length), 3);
+    await show("studio-game");
+    await button("Refresh preview").click();
+    await initial.waitFor();
+    assert.deepEqual(external, [], "Remote scripts must not be fetched");
+    await check("offline Tailwind, React game interaction and temporary storage reset");
+
+    html.content = '<script src="./missing.js"></script>';
+    await page.reload();
+    await page.locator(".live-problem").filter({ hasText: "missing.js" }).waitFor();
+    await check("missing local script still reported");
+  } finally {
+    page.off("request", record);
+    await page.unroute(routeURL, snapshot);
+  }
 }
 
 export async function checkStudio(page, { button, check, show }) {
@@ -139,6 +239,7 @@ export async function checkStudio(page, { button, check, show }) {
   }
   await page.setViewportSize(viewport);
   await page.emulateMedia({ colorScheme: "light" });
+  await checkGamePreview(page, preview, { button, check, show });
   await button("Back to projects").click();
   await button("Run again").waitFor();
 }
