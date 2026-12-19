@@ -16,6 +16,20 @@ declare global {
   }
 }
 
+// Real Web Storage is inaccessible in a frame with an opaque origin. Provide
+// independent, disposable stores without exposing the host's account or token.
+function temporaryStorage(): Storage {
+  const values = new Map<string, string>()
+  return {
+    get length() { return values.size },
+    getItem(key) { return values.get(String(key)) ?? null },
+    setItem(key, value) { values.set(String(key), String(value)) },
+    removeItem(key) { values.delete(String(key)) },
+    clear() { values.clear() },
+    key(index) { return Array.from(values.keys())[index] ?? null },
+  }
+}
+
 function report(error: unknown) {
   const notice = document.createElement('div')
   notice.role = 'alert'
@@ -55,6 +69,10 @@ window.__previewTick = () => {
 }
 
 function run(data: PreviewData, nonce: string) {
+  for (const key of ['localStorage', 'sessionStorage']) {
+    Object.defineProperty(window, key, { value: temporaryStorage(), configurable: true })
+  }
+  if (data.tailwind) window.tailwind = { config: {} }
   const libraries = new Map<string, unknown>([
     ['react', React], ['react-dom', ReactDOM], ['react-dom/client', client], ['react/jsx-runtime', jsxRuntime],
   ])

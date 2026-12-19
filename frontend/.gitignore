@@ -11,6 +11,7 @@ node_modules
 dist
 dist-ssr
 src/studio/preview-runtime.generated.js
+src/studio/preview-tailwind.generated.js
 *.local
 
 # Editor directories and files

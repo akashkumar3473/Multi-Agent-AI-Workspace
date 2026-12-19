@@ -11,12 +11,15 @@ export type PreviewData = {
   modules: Module[]
   scripts: string[]
   app?: string
+  tailwind?: boolean
 }
 
 const libraries = new Set(['react', 'react-dom', 'react-dom/client', 'react/jsx-runtime'])
 const extensions = ['.jsx', '.tsx', '.js', '.ts', '.mjs']
 const html = /\.html?$/i
 const script = /\.(?:[jt]sx?|mjs)$/i
+const external = /^(?:[a-z][a-z\d+.-]*:|\/\/)/i
+const tailwindCDN = /^(?:https?:)?\/\/(?:cdn\.tailwindcss\.com(?:[/?#]|$)|cdn\.jsdelivr\.net\/npm\/@tailwindcss\/browser(?:[@/?#]|$))/i
 
 // Parse the transformed program without executing it. Only literal dependencies
 // can enter the preview, and long-running loops get a time check in the frame.
@@ -122,8 +125,8 @@ function prepare(files: PreviewFile[], activePath: string): PreviewData {
     const fragment = template.content
     fragment.querySelectorAll('base,meta,iframe,object,embed').forEach(element => element.remove())
     for (const link of Array.from(fragment.querySelectorAll('link'))) {
-      const href = link.getAttribute('href')
-      if (href && link.relList.contains('stylesheet') && !/^(?:\w+:|\/\/)/.test(href)) {
+      const href = link.getAttribute('href')?.trim()
+      if (href && link.relList.contains('stylesheet') && !external.test(href)) {
         const path = resolve(entry, href)
         if (!/\.css$/i.test(path)) throw new Error(`Expected a CSS file at “${href}”.`)
         add(path)
@@ -131,15 +134,21 @@ function prepare(files: PreviewFile[], activePath: string): PreviewData {
       link.remove()
     }
     for (const element of Array.from(fragment.querySelectorAll('script'))) {
-      const src = element.getAttribute('src')
-      const type = element.getAttribute('type')
+      const src = element.getAttribute('src')?.trim()
+      const type = element.getAttribute('type')?.trim()
+      element.remove()
+      // Never fetch remote scripts or resolve them against the user's project.
+      // Tailwind's browser script has a bundled, offline equivalent in the frame.
+      if (src && external.test(src)) {
+        if (tailwindCDN.test(src)) data.tailwind = true
+        continue
+      }
       if (!type || /^(module|(?:text|application)\/javascript)$/i.test(type)) {
         const path = src ? resolve(entry, src) : `${entry}.inline-${data.scripts.length}.js`
         if (!src) sources.set(path, element.textContent ?? '')
         add(path)
         data.scripts.push(path)
       }
-      element.remove()
     }
     data.markup = template.innerHTML
   } else {
@@ -150,8 +159,10 @@ function prepare(files: PreviewFile[], activePath: string): PreviewData {
   return data
 }
 
-export function buildPreview(files: PreviewFile[], activePath: string) {
-  const payload = JSON.stringify(prepare(files, activePath)).replaceAll('<', '\\u003c')
+export async function buildPreview(files: PreviewFile[], activePath: string) {
+  const data = prepare(files, activePath)
+  const payload = JSON.stringify(data).replaceAll('<', '\\u003c')
+  const tailwind = data.tailwind ? (await import('./preview-tailwind.generated.js?raw')).default : ''
   const nonce = crypto.getRandomValues(new Uint32Array(4)).join('')
   const policy = [
     "default-src 'none'", `script-src 'nonce-${nonce}'`, "style-src 'unsafe-inline'",
@@ -162,5 +173,5 @@ export function buildPreview(files: PreviewFile[], activePath: string) {
     <meta http-equiv="Content-Security-Policy" content="${policy}">
     <meta name="referrer" content="no-referrer"></head><body>
     <script type="application/json" id="preview-payload">${payload}</script>
-    <script nonce="${nonce}">${runtime}</script></body></html>`
+    <script nonce="${nonce}">${runtime}\n${tailwind}</script></body></html>`
 }

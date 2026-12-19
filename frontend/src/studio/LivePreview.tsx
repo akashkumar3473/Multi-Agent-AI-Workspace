@@ -28,14 +28,20 @@ export default function LivePreview({ files, activePath }: { files: PreviewFile[
   }, [])
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    let cancelled = false
+    const timer = window.setTimeout(async () => {
       try {
-        setPreview({ srcDoc: buildPreview(files, page) })
+        const srcDoc = await buildPreview(files, page)
+        if (!cancelled) setPreview({ srcDoc })
       } catch (error) {
+        if (cancelled) return
         setPreview({ error: error instanceof Error ? error.message : 'Check your code and try again.' })
       }
     }, 350)
-    return () => window.clearTimeout(timer)
+    return () => {
+      cancelled = true
+      window.clearTimeout(timer)
+    }
   }, [files, page, refresh])
 
   return (

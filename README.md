@@ -11,6 +11,8 @@ Choose **Open studio** on a project or in its details. Studio opens your saved f
 - **Preview** reflects unsaved changes. Use **Split** on larger screens or switch tabs on a phone. Test different widths with the desktop, tablet and mobile controls. The isolated preview supports HTML, CSS, JavaScript, React, JSX/TSX and local imports. It restricts external resources and network calls. It cannot run a backend, install packages or check TypeScript types. Use sample data for pages that normally need a server.
 - **Save all** or Ctrl/Cmd+S stores a working copy on the server. Save before leaving or signing out. Each project supports 100 text files, 200,000 characters per file and 1 million characters total. If another tab has saved changes, copy your local edits before reloading. **Download ZIP** exports the project files. Inspect generated code before running it outside the preview.
 
+Pages that reference the Tailwind browser CDN use the bundled Tailwind utilities in Studio. Other external scripts are skipped. Preview code can use temporary `localStorage` and `sessionStorage` for interactions like a game theme. These reset when the preview reloads and are separate from your account and saved project files.
+
 Rerunning the workflow leaves the saved working copy intact. Reopen Studio and choose **Load generated files** to replace the open files with the latest generated version. This discards unsaved edits after confirmation. Choose **Save all** to replace the stored version. Download a ZIP first if you want to keep both versions.
 
 ## Create a project by voice
