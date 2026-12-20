@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
 import { isAxiosError } from "axios";
 import {
   LuArrowLeft, LuCheck, LuCodeXml, LuColumns2, LuDownload, LuEye, LuFiles,
@@ -123,9 +123,13 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [suggestion, setSuggestion] = useState("");
+  const [fix, setFix] = useState<{ path: string; content: string; page: string }>();
+  const proposed = fix?.content ?? suggestion;
+  const previewFiles = useMemo(() => !fix ? files : files.map(file =>
+    file.path === fix.path ? { path: fix.path, content: fix.content } : file), [files, fix]);
   const { quota, exhausted, refreshQuota } = useQuota(false);
   const selected = files.find(file => file.path === active);
-  const locked = !!(busy || suggestion);
+  const locked = !!(busy || proposed);
   const dirty = sourceId !== saved.source_id || files.length !== saved.files.length ||
     files.some(({ path, content }, i) => path !== saved.files[i].path || content !== saved.files[i].content);
   const newer = saved.latest_id !== null && saved.latest_id !== sourceId;
@@ -149,6 +153,45 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
 
   function edit(content: string) {
     setFiles(current => current.map(file => file.path === active ? { path: active, content } : file));
+  }
+
+  function openIssue(path: string) {
+    if (locked) return;
+    select(path);
+    setView(narrow ? "code" : "split");
+  }
+
+  async function requestFix(path: string, diagnostic: string) {
+    const file = files.find(item => item.path === path);
+    if (!file || locked || conflict || exhausted || !diagnostic.trim()) return;
+    setError("");
+    setBusy("fix");
+    try {
+      const { data } = await api.post<{ content: string }>(url + "/fix", { ...file, diagnostic });
+      if (data.content === file.content) {
+        setError("The AI found no change for this file. Check the error or try a more specific AI edit.");
+        return;
+      }
+      select(path);
+      setFix({ path, content: data.content, page: active });
+      setView(narrowScreen.matches ? "preview" : "split");
+    } catch (err) {
+      setError(isAxiosError(err) && err.response?.status === 422
+        ? "Check the file and error for credentials. AI fixes support frontend files up to 40,000 characters."
+        : apiError(err, "Could not prepare a fix. Your files are unchanged."));
+    } finally {
+      refreshQuota();
+      setBusy("");
+    }
+  }
+
+  function finishReview(accept: boolean) {
+    if (accept) {
+      edit(proposed);
+      setPrompt("");
+    }
+    setFix(undefined);
+    setSuggestion("");
   }
 
   async function save() {
@@ -297,6 +340,18 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
       </header>
       <StudioTools url={url} saved={saved} active={active} onRestored={openSnapshot}
         locked={locked} dirty={dirty} conflict={conflict} />
+      {fix && (
+        <div className="studio-banner fix-banner" role="status">
+          <span>Previewing an unsaved AI fix for <strong>{fix.path}</strong></span>
+          {layout !== "split" && <button onClick={() => setView(layout === "code" ? "preview" : "code")}>
+            {layout === "code" ? "Preview fix" : "Review fix"}
+          </button>}
+          {layout === "preview" && <>
+            <button onClick={() => finishReview(false)}>Discard fix</button>
+            <button onClick={() => finishReview(true)}>Keep fix</button>
+          </>}
+        </div>
+      )}
       {conflict ? (
         <div className="studio-banner" role="alert">
           Files changed in another tab. Copy your edits before reloading.
@@ -322,13 +377,12 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
             <>
               <Suspense fallback={<div className="studio-path" role="status">Loading editor…</div>}>
                 <CodeEditor key={generation + ":" + active} {...selected} locked={locked}
-                  onEdit={edit} reviewing={!!suggestion} />
+                  onEdit={edit} reviewing={!!proposed} />
               </Suspense>
-              {suggestion ? (
+              {proposed ? (
                 <Suspense fallback={<div className="studio-path" role="status">Comparing changes…</div>}>
-                  <EditReview before={selected.content} after={suggestion}
-                    onDiscard={() => setSuggestion("")}
-                    onApply={() => { edit(suggestion); setSuggestion(""); setPrompt(""); }} />
+                  <EditReview before={selected.content} after={proposed} fixing={!!fix}
+                    onDiscard={() => finishReview(false)} onApply={() => finishReview(true)} />
                 </Suspense>
               ) : (
                 <form className="studio-ai" onSubmit={event => { event.preventDefault(); void suggest(); }}>
@@ -362,7 +416,8 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
         <section className="studio-output" aria-label="Project preview">
           {(layout === "split" || layout === "preview") && (
             <Suspense fallback={<div className="studio-empty" role="status">Loading preview…</div>}>
-              <LivePreview files={files} activePath={active} />
+              <LivePreview files={previewFiles} activePath={fix?.page ?? active} exhausted={exhausted}
+                locked={locked || conflict} fixing={busy === "fix"} onOpen={openIssue} onFix={requestFix} />
             </Suspense>
           )}
         </section>

@@ -22,7 +22,7 @@ tmp = tempfile.TemporaryDirectory()
 os.environ.update(
     PYTHON_DOTENV_DISABLED="1",
     ALGORITHM="HS256",
-    AI_DAILY_REQUEST_LIMIT="26",
+    AI_DAILY_REQUEST_LIMIT="28",
     SECRET_KEY=secrets.token_hex(42),
     DATABASE_URL="sqlite:///" + (Path(tmp.name) / "web.db").as_posix(),
 )
@@ -41,6 +41,10 @@ def offline(request):
 
 
 def fake(client, key, system, prompt):
+    if "STUDIO_FIX_DEMO" in prompt:
+        assert "frontend/src/Widget.jsx" in prompt and "diagnostic" in prompt
+        assert "untrusted" in system and "other file content" not in prompt
+        return "export default function Widget() { return <h1>Meeting restored</h1> }"
     if "STUDIO_DEMO" in prompt:
         assert "frontend/src/App.jsx" in prompt and "Draft meeting" in prompt
         return (

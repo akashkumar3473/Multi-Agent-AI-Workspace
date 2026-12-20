@@ -13,7 +13,7 @@ from dependencies.auth_dependency import get_owned_project
 from models.agent_output import AgentOutput
 from models.project import Project
 from models.studio import StudioSnapshot, StudioVersion
-from schemas.studio import EditRequest, SaveSnapshot, Snapshot, VersionInfo
+from schemas.studio import EditRequest, FixRequest, SaveSnapshot, Snapshot, VersionInfo
 from services.project_workflow import STAGES
 from services.studio import generated_files, suggest_edit
 
@@ -191,6 +191,13 @@ def save(body: SaveSnapshot, project: OwnedProject, db: Database) -> Snapshot:
 @router.post("/suggest")
 def suggest(body: EditRequest, project: OwnedProject, db: Database) -> dict[str, str]:
     # Release the authentication connection during the potentially slow provider call.
+    db.close()
+    return {"content": suggest_edit(body)}
+
+
+@router.post("/fix")
+def fix(body: FixRequest, project: OwnedProject, db: Database) -> dict[str, str]:
+    """Return a proposed fix for the open buffer. Studio saves only after review."""
     db.close()
     return {"content": suggest_edit(body)}
 

@@ -6,28 +6,9 @@ from typing import Annotated, Self
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
-from schemas.studio import MAX_FILES, safe_path, text_only
+from schemas.studio import MAX_FILES, contains_credentials, is_frontend_path, safe_path, text_only
 
 MAX_BUNDLE_BYTES = 2_000_000
-_PRIVATE = {"backend", "server", "node_modules", "credentials", "secrets"}
-# A precaution for accidental disclosure. Only the browser's reachable frontend
-# should be supplied, and the owner must still review it before publishing.
-_CREDENTIAL = re.compile(
-    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"
-    r"|\b(?:github_pat_|gh[pousr]_|gsk_|sk-|AIza)[A-Za-z0-9_-]{16,}"
-    r"|(?:AKIA|ASIA)[A-Z0-9]{16}"
-    r"|\beyJ[A-Za-z0-9_-]{1,512}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{10,}"
-    r"|://[^\s/:@]{1,128}:[^\s/@]{1,512}@"
-    r"|(?i:bearer\s+[A-Za-z0-9_.-]{12,}"
-    r"|(?:api[_-]?key|secret|password|token)['\"]?\s*[:=]\s*['\"\x60][^\s'\"\x60]{8,})"
-)
-
-
-def is_frontend_path(path: str) -> bool:
-    return all(
-        not part.startswith(".") and part.partition(".")[0] not in _PRIVATE
-        for part in path.lower().split("/")
-    )
 
 
 def public_path(path: str) -> str:
@@ -37,7 +18,7 @@ def public_path(path: str) -> str:
 
 
 def public_text(value: str) -> str:
-    if _CREDENTIAL.search(value):
+    if contains_credentials(value):
         raise ValueError("Remove possible credentials from the frontend before publishing")
     return text_only(value)
 
