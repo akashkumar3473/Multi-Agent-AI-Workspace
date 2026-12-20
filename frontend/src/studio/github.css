@@ -1,0 +1,44 @@
+.github-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.github-panel p { color: var(--muted); }
+.github-panel p strong { color: var(--ink); }
+.github-panel * + p { margin-top: 6px; font-size: 13px; }
+.github-panel [role="alert"] { color: var(--danger); }
+.github-panel .github-warning { color: var(--amber); }
+.github-panel a:not(.btn) {
+  color: var(--green);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.github-panel a:not(.btn) svg { display: inline; vertical-align: -1px; }
+.github-panel h3 svg, .github-target svg { display: inline; vertical-align: -2px; color: var(--green); }
+.github-target, .github-files {
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--subtle);
+  font-size: 13px;
+}
+.github-target { padding: 10px 12px; }
+.github-target strong, .github-panel code { font-family: var(--mono); }
+.github-files {
+  max-height: min(28dvh, 210px);
+  overflow-y: auto;
+  margin-top: 6px;
+}
+.github-files li {
+  display: flex;
+  gap: 8px;
+  justify-content: space-between;
+  padding: 7px 12px;
+}
+.github-files li + li { border-top: 1px solid var(--line); }
+.github-files span { flex: none; color: var(--green); }
+.github-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; }
+@media (max-width: 420px) {
+  .github-actions .btn { flex-grow: 1; min-height: 40px; }
+}

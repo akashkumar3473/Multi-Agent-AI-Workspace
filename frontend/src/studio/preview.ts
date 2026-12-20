@@ -1,6 +1,6 @@
 import { parse, type AnyNode } from 'acorn'
 import { transform } from 'sucrase'
-import runtime from './preview-runtime.generated.js?raw'
+import { renderDocument } from './previewDocument'
 
 export type PreviewFile = { path: string; content: string }
 
@@ -59,7 +59,7 @@ function compile(path: string, source: string) {
   return { code: result + code.slice(offset), imports }
 }
 
-function prepare(files: PreviewFile[], activePath: string): PreviewData {
+export function prepare(files: PreviewFile[], activePath: string) {
   const paths = files.map(file => file.path).filter(path =>
     !/(^|\/)(?:\.|backend\/|server\/|node_modules\/)/i.test(path))
   const entry = (html.test(activePath) && paths.includes(activePath) && activePath)
@@ -156,22 +156,9 @@ function prepare(files: PreviewFile[], activePath: string): PreviewData {
     data.scripts.push(entry)
     data.app = entry
   }
-  return data
+  return { entry, bundle: data }
 }
 
 export async function buildPreview(files: PreviewFile[], activePath: string) {
-  const data = prepare(files, activePath)
-  const payload = JSON.stringify(data).replaceAll('<', '\\u003c')
-  const tailwind = data.tailwind ? (await import('./preview-tailwind.generated.js?raw')).default : ''
-  const nonce = crypto.getRandomValues(new Uint32Array(4)).join('')
-  const policy = [
-    "default-src 'none'", `script-src 'nonce-${nonce}'`, "style-src 'unsafe-inline'",
-    'img-src data: blob:', 'media-src data: blob:', 'font-src data:', "connect-src 'none'",
-    "base-uri 'none'", "form-action 'none'", "frame-src 'none'", "worker-src 'none'",
-  ].join('; ')
-  return `<!doctype html><html><head><meta charset="utf-8">
-    <meta http-equiv="Content-Security-Policy" content="${policy}">
-    <meta name="referrer" content="no-referrer"></head><body>
-    <script type="application/json" id="preview-payload">${payload}</script>
-    <script nonce="${nonce}">${runtime}\n${tailwind}</script></body></html>`
+  return renderDocument(prepare(files, activePath).bundle)
 }

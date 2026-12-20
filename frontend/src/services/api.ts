@@ -1,8 +1,9 @@
 import axios from "axios";
 
 const defaultBase = import.meta.env.DEV ? "http://127.0.0.1:8000" : "/api";
+export const apiBase = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, "") || defaultBase;
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_URL?.trim() || defaultBase,
+  baseURL: apiBase,
   allowAbsoluteUrls: false,
   timeout: 120_000,
 });

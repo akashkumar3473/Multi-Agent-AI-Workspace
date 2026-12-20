@@ -17,6 +17,7 @@ from api import (
     chat,
     export,
     project,
+    publishing,
     quota,
     report,
     research,
@@ -83,6 +84,7 @@ app.include_router(export.router)
 app.include_router(assistant.router)
 app.include_router(stream.router)
 app.include_router(studio.router)
+app.include_router(publishing.router)
 app.include_router(chat.router)
 app.include_router(agent.router)
 
