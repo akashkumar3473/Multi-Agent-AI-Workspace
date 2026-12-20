@@ -133,9 +133,25 @@ function run(data: PreviewData, nonce: string) {
 
 try {
   const payload = document.getElementById('preview-payload')!.textContent!
-  const { data, channel } = JSON.parse(payload)
+  const { data, channel, testButton } = JSON.parse(payload)
   if (channel) reportToStudio = captureConsole(channel, data.modules)
   run(data, document.currentScript!.nonce!)
+  if (channel) {
+    const ready = () => window.parent.postMessage({ type: 'codeforge:ready', channel }, '*')
+    if (testButton) {
+      // Only the isolated, disposable check receives this flag. Give React a
+      // chance to mount before replaying one button click without user data.
+      setTimeout(() => {
+        const button = document.getElementById(testButton)
+        if (!(button instanceof HTMLButtonElement) || button.form || button.closest('a') || button.disabled) {
+          report(new Error('The original preview button is unavailable.'))
+          return
+        }
+        button.click()
+        ready()
+      }, 250)
+    } else ready()
+  }
 } catch (error) {
   report(error)
 }

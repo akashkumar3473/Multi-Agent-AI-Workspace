@@ -213,6 +213,53 @@ def test_fix_uses_one_unsaved_file_and_diagnostic_without_saving(client, auth, p
     assert len(client.get(url + "/versions", headers=auth).json()) == 1
 
 
+@pytest.mark.parametrize("quoted", [True, False])
+def test_fix_recovers_a_single_encoded_html_file(client, auth, project_id, mock_ai, quoted):
+    source = (
+        '<h2 id="total">Total: 0</h2>\n<button id="add">Add 7</button>\n<script>\n'
+        "const label = 'Line one\\nLine two';\nlet total = 0;\n"
+        "function renderTotal() { document.getElementById('total').textContent = total; }\n"
+        "document.getElementById('add').onclick = () => { total += 7; renderTotla(); };\n"
+        "</script>"
+    )
+    body = {
+        "path": "frontend/src/check.html", "content": source,
+        "diagnostic": "ReferenceError: renderTotla is not defined",
+    }
+    corrected = source.replace("renderTotla()", "renderTotal()")
+    encoded = json.dumps(corrected)
+    mock_ai.return_value = encoded if quoted else f"{FENCE}html\n{encoded[1:-1]}\n{FENCE}"
+    reply = client.post(f"/studio/{project_id}/fix", headers=auth, json=body)
+    assert reply.json() == {"content": corrected}
+    mock_ai.assert_called_once()
+
+
+def test_fix_preserves_source_literals_and_keeps_manual_edits_separate(client, auth, project_id, mock_ai):
+    url = f"/studio/{project_id}"
+    source = r"export default () => <p>{'one\ntwo\nthree'}</p>"
+    mock_ai.return_value = source
+    body = {**FIX, "content": "const title = 'Draft';\n" + FIX["content"]}
+    assert client.post(url + "/fix", headers=auth, json=body).json() == {"content": source}
+    mock_ai.return_value = json.dumps(FILE["content"])
+    result = client.post(url + "/suggest", headers=auth, json=EDIT)
+    assert result.json() == {"content": mock_ai.return_value}
+
+
+def test_fix_accepts_only_known_validation_categories(client, auth, project_id, mock_ai):
+    url = f"/studio/{project_id}/fix"
+    mock_ai.return_value = FILE["content"]
+    systems = set()
+    for reason in ("unchanged", "format", "syntax", "imports", "runtime", "incomplete"):
+        data = {**FIX, "validation_error": reason}
+        assert client.post(url, headers=auth, json=data).json() == {"content": FILE["content"]}
+        assert json.loads(mock_ai.call_args.args[0]) == data
+        systems.add(mock_ai.call_args.kwargs["system"])
+    assert len(systems) == 6
+    for reason in ("arbitrary text", {"runtime": "details"}, ["syntax"]):
+        assert client.post(url, headers=auth, json={**FIX, "validation_error": reason}).status_code == 422
+    assert mock_ai.call_count == 6
+
+
 def test_fix_rejects_unsupported_or_sensitive_input_before_ai(client, auth, project_id, mock_ai):
     url = f"/studio/{project_id}/fix"
     for change in [
@@ -236,6 +283,11 @@ def test_fix_rejects_incomplete_or_sensitive_results(client, auth, project_id, m
         (f"{FENCE}jsx\nunclosed", "ai_incomplete"),
         ("FILE: src/other.js\nconst x = 2", "ai_incomplete"),
         ("const key = 'github_pat_" + "a" * 35 + "'", "ai_blocked"),
+        (json.dumps('const apiKey = "private-sample";'), "ai_blocked"),
+        (json.dumps("FILE: src/other.js\nconst x = 2"), "ai_incomplete"),
+        (json.dumps(" \n "), "ai_incomplete"),
+        (json.dumps("const name = '\0';"), "ai_incomplete"),
+        (json.dumps("const name = '\ud800';"), "ai_incomplete"),
     ]:
         mock_ai.return_value = reply
         response = client.post(url, headers=auth, json=FIX)
@@ -259,4 +311,5 @@ def test_fix_requires_a_free_provider_and_charges_quota(client, auth, project_id
     monkeypatch.setenv("OPENROUTER_API_KEY", "studio-test")
     assert client.post(url, headers=auth, json=FIX).json() == {"content": FILE["content"]}
     assert client.get("/quota", headers=auth).json()["remaining"] == 0
-    assert client.post(url, headers=auth, json=FIX).status_code == 429
+    retry = {**FIX, "validation_error": "syntax"}
+    assert client.post(url, headers=auth, json=retry).status_code == 429
