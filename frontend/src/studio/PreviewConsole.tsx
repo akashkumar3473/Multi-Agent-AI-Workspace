@@ -23,6 +23,7 @@ export interface ConsoleActions {
   fixing: boolean;
   onOpen: (path: string) => void;
   onFix: (path: string, diagnostic: string, buttonId?: string) => void;
+  onProjectFix: (path: string, diagnostic: string, buttonId?: string) => void;
 }
 
 interface Props extends ConsoleActions {
@@ -43,7 +44,7 @@ function append(rows: Entry[], entry: Entry) {
 }
 
 export default function PreviewConsole({
-  frame, run, stale, expanded, onExpand, locked, fixing, exhausted, onOpen, onFix,
+  frame, run, stale, expanded, onExpand, locked, fixing, exhausted, onOpen, onFix, onProjectFix,
 }: Props) {
   const [rows, setRows] = useState<Entry[]>(() => run?.problem
     ? [{ ...run.problem, level: "error", id: 0, count: 1 }] : []);
@@ -148,10 +149,16 @@ export default function PreviewConsole({
                   <pre>{row.message}</pre>
                   {row.level === "error" && file && (tooLong ?
                     <small>AI fixes support up to 40,000 characters per file.</small> :
-                    <button className="btn secondary console-fix" disabled={locked || exhausted || stale}
-                      onClick={() => onFix(file.path, Array.from(row.message).slice(0, 1000).join(""), row.buttonId)}>
-                      <LuSparkles /> Fix with AI
-                    </button>)}
+                    <div className="console-fixes">
+                      <button className="btn secondary console-fix" disabled={locked || exhausted || stale}
+                        onClick={() => onFix(file.path, Array.from(row.message).slice(0, 1000).join(""), row.buttonId)}>
+                        <LuSparkles /> Fix with AI
+                      </button>
+                      <button className="btn secondary console-fix" disabled={locked || exhausted || stale}
+                        onClick={() => onProjectFix(file.path, Array.from(row.message).slice(0, 1000).join(""), row.buttonId)}>
+                        Fix across files
+                      </button>
+                    </div>)}
                 </div>
               </div>
             );

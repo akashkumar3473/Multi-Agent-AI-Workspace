@@ -13,7 +13,9 @@ from dependencies.auth_dependency import get_owned_project
 from models.agent_output import AgentOutput
 from models.project import Project
 from models.studio import StudioSnapshot, StudioVersion
+from schemas.intelligence import IntelligenceReply, IntelligenceRequest
 from schemas.studio import EditRequest, FixRequest, SaveSnapshot, Snapshot, VersionInfo
+from services.intelligence import assist
 from services.project_workflow import STAGES
 from services.studio import generated_files, suggest_edit
 
@@ -200,6 +202,16 @@ def fix(body: FixRequest, project: OwnedProject, db: Database) -> dict[str, str]
     """Return a proposed fix for the open buffer. Studio saves only after review."""
     db.close()
     return {"content": suggest_edit(body)}
+
+
+@router.post("/intelligence", response_model_exclude_none=True)
+def intelligence(body: IntelligenceRequest, project: OwnedProject, db: Database) -> IntelligenceReply:
+    """Use the selected editor buffers only. All proposals stay in the browser until saved."""
+    saved_paths = set()
+    if body.action in {"edit", "fix"}:
+        saved_paths = {file.path for file in _snapshot(db, project).files}
+    db.close()
+    return assist(body, saved_paths)
 
 
 @router.get("/download")

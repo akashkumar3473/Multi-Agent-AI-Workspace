@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { FaGithub } from "react-icons/fa6";
-import { LuHistory, LuRocket, LuX } from "react-icons/lu";
+import { LuHistory, LuRocket, LuSparkles, LuX } from "react-icons/lu";
 import type { Snapshot } from "./Studio";
 import "./tools.css";
 
@@ -22,6 +22,7 @@ interface Props {
   conflict: boolean;
   locked: boolean;
   onRestored: (data: Snapshot) => void;
+  onProject: () => void;
 }
 
 export interface ProjectPanel {
@@ -32,7 +33,7 @@ export interface ProjectPanel {
   onBusy: (busy: boolean) => void;
 }
 
-export default function StudioTools({ url, saved, active, dirty, conflict, locked, onRestored }: Props) {
+export default function StudioTools({ url, saved, active, dirty, conflict, locked, onRestored, onProject }: Props) {
   const [panel, setPanel] = useState<Panel>();
   const [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -57,8 +58,11 @@ export default function StudioTools({ url, saved, active, dirty, conflict, locke
           <LuHistory /><span><span className="long-label">Version </span>history</span>
           {!!saved.revision && <span className="tool-tag">v{saved.revision}</span>}
         </button>
-        <button disabled={locked} onClick={() => open("github")}><FaGithub /> GitHub</button>
-        <button disabled={locked} className="tool-deploy" onClick={() => open("deploy")}><LuRocket /> Deploy</button>
+        <button className="project-launch" aria-label="Project AI" disabled={locked || conflict} onClick={onProject}>
+          <LuSparkles /> Project AI
+        </button>
+        <button disabled={locked} aria-label="GitHub" title="GitHub" onClick={() => open("github")}><FaGithub /><span>GitHub</span></button>
+        <button disabled={locked} aria-label="Deploy" title="Deploy" className="tool-deploy" onClick={() => open("deploy")}><LuRocket /><span>Deploy</span></button>
       </div>
       <dialog ref={dialog} className="tool-dialog" aria-labelledby="tool-heading"
         onCancel={event => { if (busy) event.preventDefault(); }}

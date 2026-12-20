@@ -1,0 +1,116 @@
+.pa-dialog {
+  margin: auto;
+  width: min(960px, calc(100% - 32px));
+  height: min(700px, calc(100dvh - 44px));
+  background: var(--panel);
+  color: var(--ink);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 22px 70px #071d1833;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+.pa-dialog[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.pa-dialog::backdrop { background: #04171085; }
+.pa-header, .pa-header > div, .pa-tabs, .pa-tabs button, .pa-actions, .pa-finding > div,
+.pa-context summary, .pa-files, .pa-files button, .pa-passed, .pa-error {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.pa-header { padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.pa-header > div { flex: 1; min-width: 0; }
+.pa-header svg, .pa-context svg, .pa-tabs svg, .pa-files svg, .pa-error svg, .pa-passed svg {
+  flex: none; width: 17px; height: 17px;
+}
+.pa-header > div > svg { color: var(--green); width: 20px; height: 20px; }
+.pa-header h2 { font-weight: 660; font-size: 17px; white-space: nowrap; }
+.pa-header span {
+  margin-left: 6px; padding-left: 14px; border-left: 1px solid var(--line);
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--muted);
+}
+.pa-dialog small, .pa-context p { font-size: 12px; color: var(--muted); }
+.pa-body { min-height: 0; display: grid; grid-template-columns: 260px minmax(0, 1fr); }
+.pa-context { background: var(--sidebar); border-right: 1px solid var(--line); overflow: auto; }
+.pa-context summary { padding: 18px 15px 10px; font-weight: 620; cursor: pointer; list-style: none; }
+.pa-context summary span { font-size: 12px; color: var(--muted); margin-left: auto; font-weight: 500; }
+.pa-context[open] summary svg:last-child { transform: rotate(180deg); }
+.pa-context-inner { padding: 0 15px 18px; }
+.pa-file-list { margin: 14px -6px; }
+.pa-file-list label, .pa-steps label {
+  display: flex; gap: 9px; align-items: flex-start; cursor: pointer; font-size: 13px;
+}
+.pa-file-list label { padding: 8px 6px; border-radius: 8px; }
+.pa-file-list label:hover { background: var(--panel); }
+.pa-file-list span { min-width: 0; }
+.pa-file-list small { display: block; font-size: 11px; color: var(--green); }
+.pa-dialog input[type=checkbox] {
+  margin-top: 3px; width: 15px; height: 15px; flex: none; accent-color: var(--green);
+}
+.pa-budget, .pa-main form, .pa-proposal { display: grid; gap: 10px; grid-template-columns: minmax(0, 1fr); }
+.pa-budget { border-top: 1px solid var(--line); padding-top: 16px; }
+.pa-budget progress { width: 100%; accent-color: var(--green); height: 7px; }
+.pa-budget button, .pa-link { color: var(--green); font-weight: 590; font-size: 13px; text-align: left; justify-self: start; }
+.pa-link svg { display: inline-block; vertical-align: middle; }
+.pa-link:hover, .pa-budget button:hover { text-decoration: underline; }
+.pa-content { overflow: auto; overscroll-behavior: contain; min-width: 0; }
+.pa-tabs {
+  position: sticky; top: 0; border-bottom: 1px solid var(--line); padding: 10px 18px; z-index: 1;
+  background: var(--panel); justify-content: space-between; gap: 2px;
+}
+.pa-tabs button, .pa-files button {
+  padding: 8px 12px; font-weight: 570; font-size: 13px; color: var(--muted); border-radius: 8px;
+}
+.pa-tabs button:hover, .pa-files button:hover { background: var(--subtle); }
+.pa-tabs button[aria-pressed=true], .pa-files button[aria-pressed=true] { color: var(--green); background: var(--tint); }
+.pa-main { padding: 24px; display: flex; flex-direction: column; gap: 14px; }
+.pa-main h3 { font-size: 21px; font-weight: 640; letter-spacing: -.035em; }
+.pa-main > p, .pa-actions > span { color: var(--muted); }
+.pa-main h3 + p { margin-top: -8px; }
+.pa-main form { margin-top: 3px; }
+.pa-main textarea { width: 100%; min-height: 100px; resize: vertical; background: var(--bg); }
+.pa-actions { justify-content: flex-end; flex-wrap: wrap; }
+.pa-actions small, .pa-actions > span { flex: 1; min-width: 120px; }
+.pa-issue, .pa-finding, .pa-steps, .pa-transcript { padding: 14px; border: 1px solid var(--line); border-radius: 12px; }
+.pa-issue, .pa-steps { background: var(--subtle); }
+.pa-issue p, .pa-finding p, .pa-steps ol, .pa-steps label { margin: 7px 0; }
+.pa-steps ol { list-style: decimal; padding-left: 20px; }
+.pa-steps code { color: var(--green); font-size: 13px; }
+.pa-finding > div, .pa-files { flex-wrap: wrap; }
+.pa-finding strong { font-size: 12px; text-transform: capitalize; color: var(--muted); }
+.pa-finding [data-level="medium"] { color: var(--amber); }
+.pa-finding [data-level="high"] { color: var(--danger); }
+.pa-passed, .pa-main .pa-error { padding: 9px 12px; font-size: 13px; border-radius: 9px; }
+.pa-passed { background: var(--tint); color: var(--green); }
+.pa-main .pa-error { color: var(--danger); background: color-mix(in srgb, var(--danger) 8%, var(--panel)); }
+.pa-proposal .studio-diff { border: 1px solid var(--line); border-radius: 10px; max-height: 32dvh; }
+.pa-files { gap: 4px; }
+.pa-files button { max-width: 100%; font-size: 12px; text-align: left; padding: 6px 9px; }
+.pa-transcript { max-height: 35dvh; overflow: auto; }
+.pa-transcript > div + div { margin-top: 14px; }
+.pa-transcript strong { color: var(--green); font-size: 13px; }
+.pa-user { background: var(--subtle); border-radius: 8px; padding: 10px; white-space: pre-wrap; }
+.pa-main .markdown { font-size: 14px; min-width: 0; }
+@media (max-width: 830px) {
+  .pa-tabs button { flex-direction: column; gap: 3px; padding: 5px 9px; }
+}
+@media (max-width: 700px) {
+  .pa-dialog { width: calc(100% - 14px); height: calc(100dvh - 18px); max-width: none; max-height: none; border-radius: 14px; }
+  .pa-header { padding: 10px; gap: 4px; }
+  .pa-header span { display: none; }
+  .pa-header h2 { font-size: 15px; }
+  .pa-header small { font-size: 11px; }
+  .pa-body { display: block; overflow: auto; }
+  .pa-content { overflow: visible; }
+  .pa-context { border-right: none; border-bottom: 1px solid var(--line); max-height: 43dvh; }
+  .pa-context summary { padding: 11px 14px; }
+  .pa-main { padding: 15px 12px; gap: 12px; }
+  .pa-main h3 { font-size: 18px; }
+  .pa-tabs { padding: 5px 7px; }
+  .pa-tabs button { padding: 6px 5px; font-size: 12px; flex: 1; }
+  .pa-actions > small, .pa-actions > span { flex-basis: 100%; }
+  .studio .pa-actions .btn { font-size: 12px; padding: 8px 9px; min-height: 38px; }
+  .studio .pa-actions { gap: 6px; }
+  .pa-proposal .studio-diff > div { font-size: 11px; padding: 8px; gap: 4px; }
+  .pa-proposal .studio-diff > div span { font-size: 10px; }
+}

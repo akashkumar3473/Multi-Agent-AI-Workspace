@@ -4,6 +4,7 @@ import * as ReactDOM from 'react-dom'
 import * as client from 'react-dom/client'
 import * as jsxRuntime from 'react/jsx-runtime'
 import type { PreviewData } from './preview'
+import type { TestPlan } from './projectTests'
 import { captureConsole, sourceLabel } from './consoleBridge'
 
 type Exports = { default?: ComponentType; App?: ComponentType }
@@ -131,27 +132,73 @@ function run(data: PreviewData, nonce: string) {
   }
 }
 
+// Capture the platform functions before project scripts run. Test instructions
+// are data only. Only step numbers and outcomes leave this disposable frame.
+function makeRunner(channel: string, { buttonId, steps }: TestPlan) {
+  const send = window.parent.postMessage.bind(window.parent)
+  const later = window.setTimeout.bind(window)
+  const now = performance.now.bind(performance)
+  const find = document.querySelector.bind(document)
+  const byId = document.getElementById.bind(document)
+  const click = HTMLElement.prototype.click
+  let completed = 0
+
+  function finish(result: 'passed' | 'selector' | 'missing' | 'text' | 'button') {
+    send({ type: 'codeforge:test', channel, result, completed }, '*')
+  }
+  function isButton(element: Element): element is HTMLElement {
+    if (!(element instanceof HTMLElement) ||
+        element.closest('a, form, label, [hidden], [inert], [aria-disabled="true"]')) return false
+    if (element instanceof HTMLButtonElement) return !element.form && !element.matches(':disabled')
+    return !buttonId && element.matches('div[role="button"], span[role="button"]')
+  }
+  function check(until: number) {
+    const step = steps[completed]
+    let element: Element | null
+    try {
+      element = buttonId ? byId(buttonId) : find(step.selector)
+    } catch {
+      finish('selector')
+      return
+    }
+    if (!element || !document.body.contains(element)) {
+      if (now() < until) later(check, 50, until)
+      else finish('missing')
+      return
+    }
+    if (buttonId || step.action === 'click') {
+      if (!isButton(element)) {
+        if (now() < until) later(check, 50, until)
+        else finish('button')
+        return
+      }
+      click.call(element)
+    } else if (step.action === 'text' && !element.textContent?.includes(step.text!)) {
+      if (now() < until) later(check, 50, until)
+      else finish('text')
+      return
+    }
+    if (!buttonId) completed++
+    if (buttonId || completed === steps.length) finish('passed')
+    else {
+      send({ type: 'codeforge:test', channel, result: 'progress', completed }, '*')
+      // Let React commit a click's state updates before the next assertion.
+      later(check, 50, now() + 2000)
+    }
+  }
+  return () => {
+    if (buttonId || steps.length) later(check, 100, now() + 2000)
+    else finish('passed')
+  }
+}
+
 try {
   const payload = document.getElementById('preview-payload')!.textContent!
-  const { data, channel, testButton } = JSON.parse(payload)
+  const { data, channel, test } = JSON.parse(payload)
   if (channel) reportToStudio = captureConsole(channel, data.modules)
+  const startTests = channel && test ? makeRunner(channel, test) : undefined
   run(data, document.currentScript!.nonce!)
-  if (channel) {
-    const ready = () => window.parent.postMessage({ type: 'codeforge:ready', channel }, '*')
-    if (testButton) {
-      // Only the isolated, disposable check receives this flag. Give React a
-      // chance to mount before replaying one button click without user data.
-      setTimeout(() => {
-        const button = document.getElementById(testButton)
-        if (!(button instanceof HTMLButtonElement) || button.form || button.closest('a') || button.disabled) {
-          report(new Error('The original preview button is unavailable.'))
-          return
-        }
-        button.click()
-        ready()
-      }, 250)
-    } else ready()
-  }
+  startTests?.()
 } catch (error) {
   report(error)
 }

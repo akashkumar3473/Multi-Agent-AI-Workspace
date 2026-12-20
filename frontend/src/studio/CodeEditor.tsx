@@ -28,10 +28,11 @@ interface Props {
   content: string;
   locked: boolean;
   reviewing: boolean;
+  jump?: { line: number };
   onEdit: (value: string) => void;
 }
 
-export default function CodeEditor({ path, content, locked, reviewing, onEdit }: Props) {
+export default function CodeEditor({ path, content, locked, reviewing, onEdit, jump }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
   const initial = useRef(content);
@@ -85,6 +86,17 @@ export default function CodeEditor({ path, content, locked, reviewing, onEdit }:
       });
     }
   }, [content]);
+
+  useLayoutEffect(() => {
+    const editor = view.current;
+    if (!editor || !jump) return;
+    const line = editor.state.doc.line(Math.min(jump.line, editor.state.doc.lines));
+    editor.dispatch({
+      selection: { anchor: line.from },
+      effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+    });
+    editor.focus();
+  }, [jump]);
 
   return (
     <>
