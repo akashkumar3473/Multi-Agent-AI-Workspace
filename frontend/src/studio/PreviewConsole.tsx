@@ -14,7 +14,7 @@ const levels = {
 };
 
 type Level = keyof typeof levels;
-type Issue = { message: string; path: string };
+type Issue = { message: string; path: string; buttonId?: string };
 type Entry = Issue & { level: Level; id: number; count: number };
 
 export interface ConsoleActions {
@@ -22,7 +22,7 @@ export interface ConsoleActions {
   exhausted: boolean;
   fixing: boolean;
   onOpen: (path: string) => void;
-  onFix: (path: string, diagnostic: string) => void;
+  onFix: (path: string, diagnostic: string, buttonId?: string) => void;
 }
 
 interface Props extends ConsoleActions {
@@ -35,7 +35,8 @@ interface Props extends ConsoleActions {
 
 function append(rows: Entry[], entry: Entry) {
   const last = rows.at(-1);
-  if (last && last.level === entry.level && last.message === entry.message && last.path === entry.path) {
+  if (last && last.level === entry.level && last.message === entry.message &&
+      last.path === entry.path && last.buttonId === entry.buttonId) {
     return [...rows.slice(0, -1), { ...last, count: last.count + 1 }];
   }
   return [...rows.slice(-99), entry];
@@ -72,6 +73,7 @@ export default function PreviewConsole({
       const path = data.path ?? (run?.paths.length === 1 ? run.paths[0] : "");
       const entry: Entry = {
         id: ++accepted, level: data.level, path, message: redactDiagnostic(data.message), count: 1,
+        buttonId: typeof data.buttonId === "string" && /^[\w-]{1,80}$/.test(data.buttonId) ? data.buttonId : undefined,
       };
       setRows(current => append(current, entry));
     }
@@ -118,8 +120,9 @@ export default function PreviewConsole({
       </div>
       {open && <>
         {errors > 0 && <p className="console-help" role="status">
-          {fixing ? "Preparing a fix…" : exhausted ? "AI limit reached. Requests reset at midnight UTC." :
-            "Fix with AI sends the named file and error to a free model. Remove secrets first."}
+          {fixing ? "Your original files stay open while Studio checks the fix." :
+            exhausted ? "AI limit reached. Requests reset at midnight UTC." :
+            "Fix with AI sends this file and error to a free model, with one retry if needed. Remove secrets first."}
         </p>}
         <div className="console-list" role="log" aria-label="Console messages" aria-live="off" tabIndex={0}
           ref={list} onScroll={event => {
@@ -146,7 +149,7 @@ export default function PreviewConsole({
                   {row.level === "error" && file && (tooLong ?
                     <small>AI fixes support up to 40,000 characters per file.</small> :
                     <button className="btn secondary console-fix" disabled={locked || exhausted || stale}
-                      onClick={() => onFix(file.path, Array.from(row.message).slice(0, 1000).join(""))}>
+                      onClick={() => onFix(file.path, Array.from(row.message).slice(0, 1000).join(""), row.buttonId)}>
                       <LuSparkles /> Fix with AI
                     </button>)}
                 </div>

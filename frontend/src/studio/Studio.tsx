@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { isAxiosError } from "axios";
 import {
   LuArrowLeft, LuCheck, LuCodeXml, LuColumns2, LuDownload, LuEye, LuFiles,
@@ -123,7 +123,13 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [suggestion, setSuggestion] = useState("");
-  const [fix, setFix] = useState<{ path: string; content: string; page: string }>();
+  const [fix, setFix] = useState<{ path: string; content: string; page: string; retried: boolean }>();
+  const [fixStatus, setFixStatus] = useState("");
+  const pendingFix = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    pendingFix.current?.abort();
+    pendingFix.current = null;
+  }, []);
   const proposed = fix?.content ?? suggestion;
   const previewFiles = useMemo(() => !fix ? files : files.map(file =>
     file.path === fix.path ? { path: fix.path, content: fix.content } : file), [files, fix]);
@@ -161,27 +167,40 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
     setView(narrow ? "code" : "split");
   }
 
-  async function requestFix(path: string, diagnostic: string) {
+  async function requestFix(path: string, diagnostic: string, buttonId?: string) {
     const file = files.find(item => item.path === path);
-    if (!file || locked || conflict || exhausted || !diagnostic.trim()) return;
+    if (!file || locked || pendingFix.current || conflict || exhausted || !diagnostic.trim()) return;
+    const controller = new AbortController();
+    pendingFix.current = controller;
     setError("");
     setBusy("fix");
+    setFixStatus("Requesting a fix from a free model…");
     try {
-      const { data } = await api.post<{ content: string }>(url + "/fix", { ...file, diagnostic });
-      if (data.content === file.content) {
-        setError("The AI found no change for this file. Check the error or try a more specific AI edit.");
+      const { validatedFix } = await import("./validateFix");
+      const result = await validatedFix({
+        endpoint: url + "/fix", files, file, diagnostic, page: active, buttonId,
+        signal: controller.signal, progress: setFixStatus,
+      });
+      if (controller.signal.aborted) return;
+      if (result.content === undefined) {
+        setError(result.error);
         return;
       }
       select(path);
-      setFix({ path, content: data.content, page: active });
+      setFix({ path, content: result.content, page: active, retried: result.attempt > 1 });
       setView(narrowScreen.matches ? "preview" : "split");
     } catch (err) {
+      if (controller.signal.aborted) return;
       setError(isAxiosError(err) && err.response?.status === 422
         ? "Check the file and error for credentials. AI fixes support frontend files up to 40,000 characters."
-        : apiError(err, "Could not prepare a fix. Your files are unchanged."));
+        : apiError(err, "Could not complete the AI fix check. Your files are unchanged."));
     } finally {
-      refreshQuota();
-      setBusy("");
+      if (pendingFix.current === controller) {
+        pendingFix.current = null;
+        refreshQuota();
+        setBusy("");
+        setFixStatus("");
+      }
     }
   }
 
@@ -340,9 +359,15 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
       </header>
       <StudioTools url={url} saved={saved} active={active} onRestored={openSnapshot}
         locked={locked} dirty={dirty} conflict={conflict} />
+      {fixStatus && (
+        <div className="studio-banner fix-banner" role="status">
+          <span>{fixStatus}</span>
+          <button onClick={() => pendingFix.current?.abort()}>Cancel check</button>
+        </div>
+      )}
       {fix && (
         <div className="studio-banner fix-banner" role="status">
-          <span>Previewing an unsaved AI fix for <strong>{fix.path}</strong></span>
+          <span>Preview checks passed{fix.retried ? " on retry" : ""} for <strong>{fix.path}</strong>. Review before saving.</span>
           {layout !== "split" && <button onClick={() => setView(layout === "code" ? "preview" : "code")}>
             {layout === "code" ? "Preview fix" : "Review fix"}
           </button>}

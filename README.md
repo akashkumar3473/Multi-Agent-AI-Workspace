@@ -19,11 +19,15 @@ Rerunning the workflow leaves the saved working copy intact. Reopen Studio and c
 
 Open **Split** or **Preview** in Studio. Expand **Console** below the page to see logs, warnings and errors as you interact with the project. Select the error or warning count to filter the list. Select the same count again to see all messages. **Clear console** clears the current list. Refreshing the preview or rebuilding after an edit starts a new list.
 
-Studio automatically opens the console for a preview error. It reports compiler failures, unresolved imports, JavaScript exceptions, unhandled promise rejections and explicit console errors. Select a filename to open the source. Where Studio can identify the affected frontend file, **Fix with AI** requests one proposed correction and previews it in the sandbox. On a phone, use **Review fix** to inspect the changes. Choose **Keep fix** or **Discard fix**. You can undo an accepted fix in the editor. Choose **Save all** to create a version. GitHub and published sites stay unchanged.
+Studio opens the console for compiler failures, unresolved imports, JavaScript exceptions, unhandled promise rejections and explicit console errors. Select a filename to open the source. When Studio can identify the affected frontend file, select **Fix with AI**.
 
-Detection runs locally. Only clicking **Fix with AI** sends the named file (up to 40,000 characters) and one diagnostic (up to 1,000 characters) to the configured free providers. Remove secrets first. Requests, including retries and provider switches, count toward your daily limit. Studio limits bursts and keeps the latest 100 console entries in memory. Published pages do not report messages to Studio.
+1. Studio checks the proposed file for formatting, syntax and import errors, then runs the preview in a temporary sandbox. For an error triggered by a simple button with an ID, Studio also tries that click once in the sandbox. It skips links and form buttons.
+2. If the proposal is unchanged, incomplete or fails a check, Studio can request **one retry** using the original file and the failure category. Select **Cancel check** to stop. If both attempts fail, your files stay unchanged.
+3. Review the preview and retest the failing interaction. On a phone, use **Review fix** to inspect the changes. Choose **Keep fix** or **Discard fix**. You can undo an accepted fix. Choose **Save all** to create a version. GitHub and published sites stay unchanged.
 
-This console covers the browser preview. It cannot diagnose a Python server or guarantee the logic is correct. If an error has no reliable source file, use **AI edit** on the relevant file. Retest the failing interaction before saving.
+Detection and validation run locally. **Fix with AI** sends the named file (up to 40,000 characters) and one diagnostic (up to 1,000 characters) to the configured free providers. Remove secrets first. Each provider request, including retries and provider switches, counts toward your daily limit. Canceling cannot refund requests already sent. Studio limits bursts and keeps the latest 100 console entries in memory. Published pages do not report messages to Studio.
+
+Preview checks cover startup and limited button interactions. They can miss delayed errors and logic bugs and cannot diagnose a Python server. If an error has no reliable source file, use **AI edit** on the relevant file.
 
 ## Restore or publish a project
 

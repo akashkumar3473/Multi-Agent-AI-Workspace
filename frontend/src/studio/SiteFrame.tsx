@@ -1,4 +1,5 @@
 import type { CSSProperties, Ref } from "react";
+import { framePolicy } from "./framePolicy";
 
 // Both private previews and shared sites run in an opaque origin.
 export default function SiteFrame({ title, srcDoc, style, frameRef }: {
@@ -9,8 +10,7 @@ export default function SiteFrame({ title, srcDoc, style, frameRef }: {
 }) {
   return (
     <iframe
-      title={title} sandbox="allow-scripts" referrerPolicy="no-referrer"
-      allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"
+      title={title} {...framePolicy}
       srcDoc={srcDoc} style={style} ref={frameRef}
     />
   );

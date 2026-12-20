@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { checkGithub } from "./github.mjs";
 import { checkPublishing } from "./publishing.mjs";
 import { checkConsole } from "./console.mjs";
+import { checkValidation } from "./validation.mjs";
 
 async function checkIsolation(page, preview) {
   const frame = page.locator('iframe[title="Live preview"]');
@@ -246,6 +247,7 @@ export async function checkStudio(page, { button, check, show }) {
   await page.emulateMedia({ colorScheme: "light" });
   await checkGamePreview(page, preview, { button, check, show });
   await checkConsole(page, preview, { button, check, show });
+  await checkValidation(page, preview, { button, check, show });
   await button("Back to projects").click();
   await button("Run again").waitFor();
 }

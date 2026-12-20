@@ -1,6 +1,6 @@
 import re
 from datetime import datetime, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import (
     AfterValidator,
@@ -138,6 +138,9 @@ class FixRequest(EditableFile):
         StringConstraints(strip_whitespace=True, min_length=1, max_length=1_000),
         AfterValidator(text_only),
     ]
+    validation_error: Literal[
+        "unchanged", "format", "syntax", "imports", "runtime", "incomplete"
+    ] | None = None
 
     @field_validator("path")
     @classmethod

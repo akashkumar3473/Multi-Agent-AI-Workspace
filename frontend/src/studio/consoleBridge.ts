@@ -49,6 +49,16 @@ export function captureConsole(channel: string, modules: PreviewData['modules'])
   let start = performance.now()
   let burst = 0
   let sent = 0
+  // Keep only an ordinary button's ID for a synchronous click failure. Never
+  // copy input values, links, submitted forms or interaction history.
+  let buttonId: string | undefined
+  document.addEventListener('click', event => {
+    if (!event.isTrusted || !(event.target instanceof Element)) return
+    const button = event.target.closest('button')
+    if (!button || button.form || button.closest('a') || !/^[\w-]{1,80}$/.test(button.id)) return
+    buttonId = button.id
+    setTimeout(() => { buttonId = undefined }, 0)
+  }, true)
 
   function emit(level: Level, args: unknown[], filename?: string) {
     const now = performance.now()
@@ -76,7 +86,8 @@ export function captureConsole(channel: string, modules: PreviewData['modules'])
     } catch {
       // Proxies and unusual Error objects may throw when inspected.
     }
-    send({ type: 'codeforge:console', channel, level, message, path }, '*')
+    send({ type: 'codeforge:console', channel, level, message, path,
+      buttonId: level === 'error' ? buttonId : undefined }, '*')
     return message
   }
 
