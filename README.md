@@ -15,6 +15,24 @@ Pages that reference the Tailwind browser CDN use the bundled Tailwind utilities
 
 Rerunning the workflow leaves the saved working copy intact. Reopen Studio and choose **Load generated files** to replace the open files with the latest generated version. This discards unsaved edits after confirmation. Choose **Save all** to keep the imported files as a new version.
 
+## Use Project AI
+
+Open **Studio → Project AI**. Expand **Project files** on a phone. The selection prioritizes the active file and its preview dependencies. Check the list before sending anything. Unsaved editor content is included. Select up to 12 eligible frontend, JSON or Markdown files, with at most 40,000 characters per file and 60,000 total. Remove secrets first. Studio filters private paths, backend files, lockfiles and recognizable credentials. Files that remain unchecked stay out of the AI request.
+
+| Tool | How to use it |
+| --- | --- |
+| Chat | Ask where a feature is implemented, then ask follow-up questions. Requests can include the six most recent messages. Changing the selected files clears the current conversation. |
+| Edit | Describe a change spanning multiple files. Select each filename in the proposal to inspect its diff. Up to six files can be changed or added together. |
+| Fix | Describe a bug or select **Fix across files** on a console error. Check the diagnostic and file selection, then choose **Propose fix**. |
+| Tests | **Run checks** compiles the preview and checks startup locally. **Generate and run** asks a free model for up to 12 steps and runs them in a temporary browser sandbox. Check **Require these steps for future proposals** to use them as regression tests for that page. |
+| Review | Choose **Review code** for findings with severity, file and line. Open the file or choose **Prepare fix** to bring a finding into Fix. |
+
+For example, select a counter's HTML and JavaScript files. Under **Tests**, ask to click the increment button twice and check that the total reads 2. Tests can check elements and text and click supported buttons outside forms and links. They cannot run a backend, install dependencies, execute a test script from AI or prove all application behavior.
+
+Edits and fixes run against a temporary copy of the open project. Studio checks preview compilation, imports, startup and applicable test steps. A failed proposal can trigger one retry from the original selection. Only the failure category is added to the retry. The free provider policy and daily quota apply to every model request, including retries and provider switches. Rerunning existing checks locally uses no AI quota.
+
+**Apply changes** updates the editor as one group. **Save all** creates a saved version. **Roll back AI changes** restores the previous contents of affected files and removes files created by that proposal. It preserves unrelated work and stops if affected files changed again. Save the rollback to keep it. Chat, generated checks and the last ten groups of changes are held in this Studio session. After reloading, use **Version history** for saved versions. No AI action pushes to GitHub or publishes a site.
+
 ## Debug the live preview
 
 Open **Split** or **Preview** in Studio. Expand **Console** below the page to see logs, warnings and errors as you interact with the project. Select the error or warning count to filter the list. Select the same count again to see all messages. **Clear console** clears the current list. Refreshing the preview or rebuilding after an edit starts a new list.

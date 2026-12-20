@@ -20,4 +20,6 @@ The Studio console listens only to its current preview frame and build. Messages
 
 Rebuild after editing `consoleBridge.ts` or `preview-frame.ts`. The browser tests in `qa/console.mjs` and `qa/validation.mjs` use a disposable workspace and simulated replies to exercise the checks without consuming provider quota.
 
+**Project AI** uses `POST /studio/{id}/intelligence` with explicit file selection. Check context selection, project review, chat, browser tests, multi-file changes, retry and rollback with `qa/project-ai.mjs` through the browser suite. Project instructions, conversation and diagnostics are treated as untrusted text. The browser executes generated test steps through a restricted list of actions in the isolated preview. The rollback stack stores only affected file contents in memory.
+
 The interface follows system light, dark and reduced-motion preferences. Enter submits chat messages and Shift+Enter inserts a newline. Escape closes modal dialogs. The client keeps bearer tokens in local storage for compatibility. Avoid third-party scripts, enforce a restrictive production content security policy and sign out on shared devices.

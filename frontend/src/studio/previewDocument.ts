@@ -1,9 +1,10 @@
 import runtime from './preview-runtime.generated.js?raw'
 import type { PreviewData } from './preview'
+import type { TestPlan } from './projectTests'
 
-export async function renderDocument(data: PreviewData, channel?: string, testButton?: string) {
+export async function renderDocument(data: PreviewData, channel?: string, test?: TestPlan) {
   // The channel comes exclusively from Studio. A published bundle cannot opt in.
-  const payload = JSON.stringify({ data, channel, testButton }).replaceAll('<', '\\u003c')
+  const payload = JSON.stringify({ data, channel, test }).replaceAll('<', '\\u003c')
   const tailwind = data.tailwind ? (await import('./preview-tailwind.generated.js?raw')).default : ''
   const nonce = crypto.getRandomValues(new Uint32Array(4)).join('')
   const policy = [

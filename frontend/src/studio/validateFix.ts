@@ -1,9 +1,8 @@
 import { isAxiosError } from "axios";
 import api from "../services/api";
 import type { Quota } from "../services/quota";
-import { framePolicy } from "./framePolicy";
+import { checkStartup } from "./projectTests";
 import { prepare, PreviewError, type PreviewFile } from "./preview";
-import { renderDocument } from "./previewDocument";
 
 const reasons = {
   unchanged: "The model returned the same code.",
@@ -26,54 +25,6 @@ interface FixJob {
   progress: (message: string) => void;
 }
 
-// Never execute a proposed file in the host document. A result from the
-// visible preview, a previous attempt or a published page cannot pass a check.
-function checkStartup(srcDoc: string, channel: string, signal: AbortSignal) {
-  signal.throwIfAborted();
-  return new Promise<boolean>((resolve, reject) => {
-    const frame = document.createElement("iframe");
-    frame.setAttribute("sandbox", framePolicy.sandbox);
-    frame.referrerPolicy = framePolicy.referrerPolicy;
-    frame.allow = framePolicy.allow;
-    frame.title = "Checking proposed fix";
-    frame.setAttribute("aria-hidden", "true");
-    frame.tabIndex = -1;
-    frame.inert = true;
-    frame.style.cssText = "position:fixed;left:-10000px;top:0;width:100vw;height:100vh;visibility:hidden;pointer-events:none";
-    let settle: number | undefined;
-    const deadline = window.setTimeout(() => {
-      cleanup();
-      reject(new Error("Preview did not start"));
-    }, 8000);
-    function cleanup() {
-      window.clearTimeout(deadline);
-      window.clearTimeout(settle);
-      signal.removeEventListener("abort", cancel);
-      window.removeEventListener("message", receive);
-      frame.remove();
-    }
-    function cancel() {
-      cleanup();
-      reject(signal.reason);
-    }
-    function receive(event: MessageEvent) {
-      if (event.origin !== "null" || event.source !== frame.contentWindow ||
-          event.data?.channel !== channel) return;
-      if (event.data.type === "codeforge:console" && event.data.level === "error") {
-        cleanup();
-        resolve(false);
-      } else if (event.data.type === "codeforge:ready" && settle === undefined) {
-        // Also catch immediate React renders, promise rejections and timers.
-        settle = window.setTimeout(() => { cleanup(); resolve(true); }, 650);
-      }
-    }
-    window.addEventListener("message", receive);
-    signal.addEventListener("abort", cancel, { once: true });
-    frame.srcdoc = srcDoc;
-    document.body.append(frame);
-  });
-}
-
 async function validate(job: FixJob, content: string): Promise<Failure | undefined> {
   const { file, page, signal, buttonId } = job;
   if (!content?.trim()) return "incomplete";
@@ -93,9 +44,8 @@ async function validate(job: FixJob, content: string): Promise<Failure | undefin
   const { entry, bundle } = prepared;
   if (entry !== file.path && !bundle.modules.some(module => module.path === file.path)) return "imports";
   if (/\.html?$/i.test(file.path) && /<script\b/i.test(file.content) && !bundle.scripts.length) return "incomplete";
-  const channel = crypto.getRandomValues(new Uint32Array(4)).join("-");
-  const doc = await renderDocument(bundle, channel, buttonId);
-  return await checkStartup(doc, channel, signal) ? undefined : "runtime";
+  const result = await checkStartup(bundle, signal, buttonId);
+  return result.passed ? undefined : "runtime";
 }
 
 export async function validatedFix(job: FixJob) {

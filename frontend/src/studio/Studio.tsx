@@ -9,11 +9,15 @@ import api, { apiError } from "../services/api";
 import { useQuota } from "../services/quota";
 import FileExplorer from "./FileExplorer";
 import StudioTools from "./StudioTools";
+import AIRollback, { type Batch } from "./AIRollback";
+import type { Diagnostic } from "./projectIntelligence";
+import type { ProjectMemory } from "./ProjectAI";
 import "./studio.css";
 
 const CodeEditor = lazy(() => import("./CodeEditor"));
 const EditReview = lazy(() => import("./EditReview"));
 const LivePreview = lazy(() => import("./LivePreview"));
+const ProjectAI = lazy(() => import("./ProjectAI"));
 
 type SourceFile = { path: string; content: string };
 export interface Snapshot {
@@ -123,6 +127,10 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
   const [error, setError] = useState("");
   const [prompt, setPrompt] = useState("");
   const [suggestion, setSuggestion] = useState("");
+  const [projectAI, setProjectAI] = useState<{ issue?: Diagnostic }>();
+  const [jump, setJump] = useState<{ line: number }>();
+  const [memory, setMemory] = useState<ProjectMemory>({});
+  const [batches, setBatches] = useState<Batch[]>([]);
   const [fix, setFix] = useState<{ path: string; content: string; page: string; retried: boolean }>();
   const [fixStatus, setFixStatus] = useState("");
   const pendingFix = useRef<AbortController | null>(null);
@@ -135,7 +143,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
     file.path === fix.path ? { path: fix.path, content: fix.content } : file), [files, fix]);
   const { quota, exhausted, refreshQuota } = useQuota(false);
   const selected = files.find(file => file.path === active);
-  const locked = !!(busy || proposed);
+  const locked = !!(busy || proposed || projectAI);
   const dirty = sourceId !== saved.source_id || files.length !== saved.files.length ||
     files.some(({ path, content }, i) => path !== saved.files[i].path || content !== saved.files[i].content);
   const newer = saved.latest_id !== null && saved.latest_id !== sourceId;
@@ -152,6 +160,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
   }, [dirty]);
 
   function select(path: string) {
+    setJump(undefined);
     if (path !== active) setPrompt("");
     setActive(path);
     if (view === "files") setView("code");
@@ -213,6 +222,24 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
     setSuggestion("");
   }
 
+  function replaceBatch(next: SourceFile[]) {
+    setJump(undefined);
+    setFiles(next);
+    if (!next.some(file => file.path === active)) select(entry(next));
+    setGeneration(value => value + 1);
+    setPrompt("");
+    setError("");
+  }
+
+  function applyProject(next: SourceFile[], changes: SourceFile[]) {
+    const batch = changes.map(({ path, content }) => ({
+      path, before: files.find(file => file.path === path)?.content, after: content,
+    }));
+    setBatches(previous => [...previous.slice(-9), batch]);
+    replaceBatch(next);
+    setProjectAI(undefined);
+  }
+
   async function save() {
     if (locked || !dirty || conflict) return;
     if (files.some(file => file.content.includes("\0"))) {
@@ -252,6 +279,9 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
   }, []);
 
   function openSnapshot(data: Snapshot, generated = false) {
+    setJump(undefined);
+    setMemory({});
+    setBatches([]);
     setSaved(generated ? { ...saved, latest_id: data.latest_id } : data);
     setFiles(data.files);
     setSourceId(data.source_id);
@@ -358,7 +388,26 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
         </div>
       </header>
       <StudioTools url={url} saved={saved} active={active} onRestored={openSnapshot}
-        locked={locked} dirty={dirty} conflict={conflict} />
+        locked={locked} dirty={dirty} conflict={conflict} onProject={() => setProjectAI({})} />
+      {projectAI && (
+        <Suspense fallback={<div className="studio-banner" role="status">Opening Project AI…</div>}>
+          <ProjectAI {...projectAI} files={files} active={active} title={saved.title}
+            url={url} memory={memory} setMemory={setMemory}
+            remaining={quota?.remaining} refreshQuota={refreshQuota}
+            onClose={() => setProjectAI(undefined)} onApply={applyProject}
+            onOpen={(path, line) => {
+              setProjectAI(undefined);
+              select(path);
+              setJump({ line });
+              setView(narrow ? "code" : "split");
+            }} />
+        </Suspense>
+      )}
+      {!!batches.length && <AIRollback batch={batches[batches.length - 1]} files={files}
+        disabled={locked || conflict} onDismiss={() => setBatches([])} onRestore={next => {
+          replaceBatch(next);
+          setBatches(previous => previous.slice(0, -1));
+        }} />}
       {fixStatus && (
         <div className="studio-banner fix-banner" role="status">
           <span>{fixStatus}</span>
@@ -402,7 +451,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
             <>
               <Suspense fallback={<div className="studio-path" role="status">Loading editor…</div>}>
                 <CodeEditor key={generation + ":" + active} {...selected} locked={locked}
-                  onEdit={edit} reviewing={!!proposed} />
+                  onEdit={edit} reviewing={!!proposed} jump={jump} />
               </Suspense>
               {proposed ? (
                 <Suspense fallback={<div className="studio-path" role="status">Comparing changes…</div>}>
@@ -442,7 +491,8 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
           {(layout === "split" || layout === "preview") && (
             <Suspense fallback={<div className="studio-empty" role="status">Loading preview…</div>}>
               <LivePreview files={previewFiles} activePath={fix?.page ?? active} exhausted={exhausted}
-                locked={locked || conflict} fixing={busy === "fix"} onOpen={openIssue} onFix={requestFix} />
+                locked={locked || conflict} fixing={busy === "fix"} onOpen={openIssue} onFix={requestFix}
+                onProjectFix={(path, message, buttonId) => setProjectAI({ issue: { path, message, buttonId } })} />
             </Suspense>
           )}
         </section>

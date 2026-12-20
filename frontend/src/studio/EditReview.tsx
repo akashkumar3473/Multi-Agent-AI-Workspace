@@ -10,10 +10,9 @@ interface Props {
   onApply: () => void;
 }
 
-export default function EditReview({ before, after, fixing, onDiscard, onApply }: Props) {
+export function FileDiff({ before, after, fixing }: Pick<Props, "before" | "after" | "fixing">) {
   const changes = useMemo(() => diffLines(before, after, { timeout: 100, maxEditLength: 1500 }), [before, after]);
   return (
-    <>
       <div className="studio-diff" role="region" tabIndex={0} aria-label="Suggested changes">
         <div><LuSparkles /> {fixing ? "Review fix" : "Review edit"} <span>− Removed</span><span>+ Added</span></div>
         {changes ? changes.map((change, i) => (
@@ -28,6 +27,13 @@ export default function EditReview({ before, after, fixing, onDiscard, onApply }
           </>
         )}
       </div>
+  );
+}
+
+export default function EditReview({ before, after, fixing, onDiscard, onApply }: Props) {
+  return (
+    <>
+      <FileDiff before={before} after={after} fixing={fixing} />
       <div className="studio-review">
         <button className="btn secondary" onClick={onDiscard}>{fixing ? "Discard fix" : "Discard"}</button>
         <button className="btn primary" onClick={onApply}><LuCheck /> {fixing ? "Keep fix" : "Apply changes"}</button>

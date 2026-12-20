@@ -23,6 +23,10 @@
   color: var(--green);
 }
 .studio-tools svg { font-size: 16px; }
+.studio-tools .project-launch { color: var(--green); background: var(--tint); font-weight: 650; }
+@media (max-width: 440px) {
+  .studio-tools button:is([aria-label="GitHub"], [aria-label="Deploy"]) span { display: none; }
+}
 .tool-tag {
   padding: 1px 7px;
   font-size: 12px;

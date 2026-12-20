@@ -84,6 +84,7 @@
   background: var(--panel);
 }
 .studio .console-row .console-fix:hover:enabled { background: var(--tint); }
+.console-fixes { display: flex; gap: 0 6px; flex-wrap: wrap; }
 @container (max-width: 390px) {
   .console-bar { padding-inline: 4px; gap: 2px; }
   .console-bar small { display: none; }
