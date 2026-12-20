@@ -1,23 +1,25 @@
+from datetime import datetime, timezone
 from io import BytesIO
 from typing import Annotated
 from zipfile import ZIP_DEFLATED, ZipFile
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Path, Response
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from database.database import get_db
 from dependencies.auth_dependency import get_owned_project
 from models.agent_output import AgentOutput
 from models.project import Project
-from models.studio import StudioSnapshot
-from schemas.studio import EditRequest, SaveSnapshot, Snapshot
+from models.studio import StudioSnapshot, StudioVersion
+from schemas.studio import EditRequest, SaveSnapshot, Snapshot, VersionInfo
 from services.project_workflow import STAGES
 from services.studio import generated_files, suggest_edit
 
 OwnedProject = Annotated[Project, Depends(get_owned_project)]
 Database = Annotated[Session, Depends(get_db)]
+HISTORY_LIMIT = 20
 
 
 def private_response(response: Response):
@@ -32,12 +34,12 @@ router = APIRouter(
 def _coding_outputs(db: Session, project_id: int):
     return db.query(AgentOutput).filter_by(
         project_id=project_id, agent_name=STAGES["coding"].agent
-    )
+    ).order_by(AgentOutput.id.desc())
 
 
 def _snapshot(db: Session, project: Project, generated: bool = False) -> Snapshot:
     saved = db.get(StudioSnapshot, project.id)
-    query = _coding_outputs(db, project.id).order_by(AgentOutput.id.desc())
+    query = _coding_outputs(db, project.id)
     if saved and not generated:
         latest_id = query.with_entities(AgentOutput.id).limit(1).scalar()
         source_id, files = saved.source_id, saved.files
@@ -64,12 +66,94 @@ def generated(project: OwnedProject, db: Database) -> Snapshot:
     return _snapshot(db, project, generated=True)
 
 
+@router.get("/versions")
+def versions(project: OwnedProject, db: Database) -> list[VersionInfo]:
+    rows = (
+        db.query(
+            StudioVersion.revision,
+            StudioVersion.created_at,
+            StudioVersion.file_count,
+            StudioVersion.source_id,
+        )
+        .filter_by(project_id=project.id)
+        .order_by(StudioVersion.revision.desc())
+        .limit(HISTORY_LIMIT)
+        .all()
+    )
+    if rows:
+        return [VersionInfo.model_validate(row, from_attributes=True) for row in rows]
+
+    # Before the first save with history enabled, the only copy is the generated
+    # code or a legacy working copy. Neither has a known save time.
+    current = _snapshot(db, project)
+    if not current.revision and not current.files:
+        return []
+    return [
+        VersionInfo(
+            revision=current.revision,
+            created_at=None,
+            file_count=len(current.files),
+            source_id=current.source_id,
+        )
+    ]
+
+
+@router.get("/versions/{revision}")
+def version(
+    revision: Annotated[int, Path(ge=0, lt=2**31 - 1)], project: OwnedProject, db: Database
+) -> Snapshot:
+    saved = db.get(StudioVersion, (project.id, revision))
+    if saved is None:
+        current = _snapshot(db, project)
+        if revision == current.revision and (revision or current.files):
+            return current
+        raise HTTPException(404, "Version not found")
+    latest_id = _coding_outputs(db, project.id).with_entities(AgentOutput.id).limit(1).scalar()
+    return Snapshot(
+        title=project.title,
+        revision=revision,
+        source_id=saved.source_id,
+        latest_id=latest_id,
+        files=saved.files,
+    )
+
+
+def _previous_version(db: Session, project_id: int, body: SaveSnapshot) -> StudioVersion | None:
+    source = None
+    if body.source_id is not None:
+        outputs = _coding_outputs(db, project_id).filter_by(id=body.source_id)
+        if body.revision:
+            outputs = outputs.options(load_only(AgentOutput.id))
+        source = outputs.first()
+        if source is None:
+            raise HTTPException(422, "Unknown coding output for this project")
+    if not body.revision:
+        if source is None:
+            source = _coding_outputs(db, project_id).first()
+        if source:
+            files = [file.model_dump() for file in generated_files(source.output)]
+            if files:
+                return StudioVersion.capture(project_id, 0, source.id, files)
+        return None
+
+    # Only read the previous tree for projects saved before version history.
+    # Match the same revision as the conditional update below.
+    revision = body.revision
+    recorded = db.query(StudioVersion).filter_by(project_id=project_id, revision=revision).exists()
+    legacy = (
+        db.query(StudioSnapshot.source_id, StudioSnapshot.files)
+        .filter_by(project_id=project_id, revision=revision)
+        .filter(~recorded)
+        .first()
+    )
+    if legacy:
+        return StudioVersion.capture(project_id, revision, legacy.source_id, legacy.files)
+    return None
+
+
 @router.post("/save")
 def save(body: SaveSnapshot, project: OwnedProject, db: Database) -> Snapshot:
-    if body.source_id is not None and not _coding_outputs(db, project.id).filter_by(
-        id=body.source_id
-    ).first():
-        raise HTTPException(422, "Unknown coding output for this project")
+    previous = _previous_version(db, project.id, body)
 
     # A conditional UPDATE and a unique first INSERT protect against concurrent tabs
     # and multiple server processes without a read-then-write race.
@@ -88,6 +172,17 @@ def save(body: SaveSnapshot, project: OwnedProject, db: Database) -> Snapshot:
     if changed != 1:
         db.rollback()
         raise HTTPException(409, "Project files changed. Reload before saving again.")
+
+    # Only the winning writer can append and prune history. The working copy
+    # and its history become visible together when this transaction commits.
+    if previous is not None:
+        db.add(previous)
+    db.add(StudioVersion.capture(project.id, **values, created_at=datetime.now(timezone.utc)))
+    cutoff = values["revision"] - HISTORY_LIMIT
+    if cutoff >= 0:
+        db.query(StudioVersion).filter(
+            StudioVersion.project_id == project.id, StudioVersion.revision <= cutoff
+        ).delete(synchronize_session=False)
     snapshot = _snapshot(db, project)
     db.commit()
     return snapshot

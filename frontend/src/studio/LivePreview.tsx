@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { LuMaximize, LuMonitor, LuRefreshCw, LuSmartphone, LuTablet, LuUnplug } from 'react-icons/lu'
 import { buildPreview, type PreviewFile } from './preview'
+import SiteFrame from './SiteFrame'
 import './preview.css'
 
 const sizes = [
@@ -71,9 +72,8 @@ export default function LivePreview({ files, activePath }: { files: PreviewFile[
               <p>{preview.error}</p>
             </div>
           ) : (
-            <iframe
-              title="Live preview" sandbox="allow-scripts" referrerPolicy="no-referrer"
-              allow="camera 'none'; microphone 'none'; geolocation 'none'; clipboard-read 'none'; clipboard-write 'none'"
+            <SiteFrame
+              title="Live preview"
               srcDoc={preview.srcDoc}
               style={{ width: preset || '100%', height: `${100 / scale}%`, transform: `scale(${scale})` }}
             />

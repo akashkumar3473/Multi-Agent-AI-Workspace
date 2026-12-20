@@ -1,4 +1,5 @@
 import re
+from datetime import datetime, timezone
 from typing import Annotated
 
 from pydantic import (
@@ -76,6 +77,21 @@ class SaveSnapshot(BaseModel):
 class Snapshot(SaveSnapshot):
     title: str
     latest_id: int | None
+
+
+class VersionInfo(BaseModel):
+    revision: int
+    created_at: datetime | None
+    file_count: int
+    source_id: int | None
+
+    @field_validator("created_at")
+    @classmethod
+    def as_utc(cls, value: datetime | None):
+        # SQLite returns naive timestamps even when written with a UTC offset.
+        if value is None:
+            return None
+        return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
 class EditRequest(BaseModel):

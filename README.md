@@ -13,7 +13,28 @@ Choose **Open studio** on a project or in its details. Studio opens your saved f
 
 Pages that reference the Tailwind browser CDN use the bundled Tailwind utilities in Studio. Other external scripts are skipped. Preview code can use temporary `localStorage` and `sessionStorage` for interactions like a game theme. These reset when the preview reloads and are separate from your account and saved project files.
 
-Rerunning the workflow leaves the saved working copy intact. Reopen Studio and choose **Load generated files** to replace the open files with the latest generated version. This discards unsaved edits after confirmation. Choose **Save all** to replace the stored version. Download a ZIP first if you want to keep both versions.
+Rerunning the workflow leaves the saved working copy intact. Reopen Studio and choose **Load generated files** to replace the open files with the latest generated version. This discards unsaved edits after confirmation. Choose **Save all** to keep the imported files as a new version.
+
+## Restore or publish a project
+
+Studio keeps projects private until you choose to share them. Saving, pushing to GitHub and deploying a site are independent actions.
+
+### Version history
+
+**Save all** records a version. Open **Version history**, select a previous version, and expand a file to compare its current and earlier contents. **Restore version** saves the earlier files as a new version. Save pending edits first. Studio retains the newest 20 versions per project, including the current version. The initial generated files appear as v0 when available. Existing projects start with their last saved copy. Earlier overwritten files cannot be recovered. Download a ZIP for long-term backup.
+
+### GitHub
+
+1. Initialize a personal GitHub repository with a README. Choose a repository you own without GitHub Actions workflows or paid integrations.
+2. Select **GitHub** in Studio. Enter `owner/repository` or its GitHub URL. Use the link to create a short-lived [fine-grained access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens). Select only this repository and grant **Contents** read and write access.
+3. Enter the token in the GitHub dialog. It goes directly from your browser to GitHub. CodeForge does not save it. **Review push** checks the repository, its visibility and the file list. Review all files for secrets, including backend files. Automated checks can miss credentials. Public repositories expose the branch to everyone.
+4. **Push to new branch** creates a `codeforge/…` branch from the reviewed commit with your project files. Other paths and existing branches stay intact. Use **View branch** to review the commit in GitHub. You can revoke your token after the push.
+
+### One-click site deployment
+
+Check the page in **Preview**, then open **Deploy**. Review the entry file and browser modules. If you have multiple HTML pages, open the one you want first. Select **Deploy site** to get a public link. Anyone with the link can view and copy the compiled frontend without signing in. Remove sensitive content before sharing. The link serves a single page with the same sandbox and limitations as Preview. It supports a compiled bundle of up to 2 MB and cannot run backend code or call remote APIs.
+
+**Update site** replaces the public copy while keeping the URL. **Unpublish** revokes it for future visitors. Already loaded pages or copies may remain. Deploying again creates a different link. Deleting a project also deletes its history and site. No GitHub account, separate hosting service or AI calls are required for site links. Links rely on the workspace server and database. [Render free limits](https://render.com/docs/free) apply, including database expiry. Keep backups outside the service.
 
 ## Create a project by voice
 

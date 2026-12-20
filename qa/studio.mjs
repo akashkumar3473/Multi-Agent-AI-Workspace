@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { checkGithub } from "./github.mjs";
+import { checkPublishing } from "./publishing.mjs";
 
 async function checkIsolation(page, preview) {
   const frame = page.locator('iframe[title="Live preview"]');
@@ -221,6 +223,8 @@ export async function checkStudio(page, { button, check, show }) {
   await page.reload();
   await heading("Weekly meeting").waitFor();
   await check("reimport leaves the saved working copy intact until save");
+  await checkGithub(page, { button, check, show });
+  await checkPublishing(page, { button, check, show, heading, editor });
 
   const viewport = page.viewportSize();
   await page.emulateMedia({ colorScheme: "dark" });

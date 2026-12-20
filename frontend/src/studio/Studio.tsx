@@ -2,12 +2,13 @@ import { lazy, Suspense, useEffect, useEffectEvent, useState, useSyncExternalSto
 import { isAxiosError } from "axios";
 import {
   LuArrowLeft, LuCheck, LuCodeXml, LuColumns2, LuDownload, LuEye, LuFiles,
-  LuFileCode, LuHistory, LuSave, LuSparkles, LuX,
+  LuFileCode, LuRefreshCw, LuSave, LuSparkles, LuX,
 } from "react-icons/lu";
 import { Mark } from "../components/Brand";
 import api, { apiError } from "../services/api";
 import { useQuota } from "../services/quota";
 import FileExplorer from "./FileExplorer";
+import StudioTools from "./StudioTools";
 import "./studio.css";
 
 const CodeEditor = lazy(() => import("./CodeEditor"));
@@ -15,7 +16,7 @@ const EditReview = lazy(() => import("./EditReview"));
 const LivePreview = lazy(() => import("./LivePreview"));
 
 type SourceFile = { path: string; content: string };
-interface Snapshot {
+export interface Snapshot {
   title: string;
   revision: number;
   source_id: number | null;
@@ -188,6 +189,17 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
     return () => document.removeEventListener("keydown", handleKey);
   }, []);
 
+  function openSnapshot(data: Snapshot, generated = false) {
+    setSaved(generated ? { ...saved, latest_id: data.latest_id } : data);
+    setFiles(data.files);
+    setSourceId(data.source_id);
+    setActive(entry(data.files));
+    setGeneration(value => value + 1);
+    setPrompt("");
+    setConflict(false);
+    setError("");
+  }
+
   async function replaceFiles(generated: boolean) {
     const warning = generated
       ? "Replace the open files with the latest Coding Agent output? Unsaved edits will be lost. Choose Save all to keep the imported version."
@@ -205,13 +217,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
         setError("No compatible files found. You can still read the original in Agent outputs.");
         return;
       }
-      setSaved(generated ? { ...saved, latest_id: data.latest_id } : data);
-      setFiles(data.files);
-      setSourceId(data.source_id);
-      setActive(entry(data.files));
-      setGeneration(value => value + 1);
-      setPrompt("");
-      setConflict(false);
+      openSnapshot(data, generated);
     } catch (err) {
       setError(apiError(err, "Could not load files. Your open files are unchanged."));
     } finally {
@@ -280,7 +286,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
         <div className="studio-actions">
           {!newer && saved.latest_id !== null && (saved.revision > 0 || dirty) && (
             <button className="icon-btn" aria-label="Load generated files" title="Load generated files"
-              disabled={locked || conflict} onClick={() => replaceFiles(true)}><LuHistory /></button>
+              disabled={locked || conflict} onClick={() => replaceFiles(true)}><LuRefreshCw /></button>
           )}
           <button className="btn secondary" disabled={dirty || !files.length || conflict || !!busy}
             aria-label="Download ZIP" title={dirty ? "Save all files before downloading" : "Download ZIP"}
@@ -289,6 +295,8 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
             title="Save all (Ctrl or ⌘ + S)" onClick={save}><LuSave /> Save all</button>
         </div>
       </header>
+      <StudioTools url={url} saved={saved} active={active} onRestored={openSnapshot}
+        locked={locked} dirty={dirty} conflict={conflict} />
       {conflict ? (
         <div className="studio-banner" role="alert">
           Files changed in another tab. Copy your edits before reloading.

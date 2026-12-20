@@ -1,0 +1,116 @@
+.studio-tools, .studio-tools button, .tool-dialog header, .version-row, .tool-back,
+.site-actions, .site-link h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.studio-tools {
+  background: var(--sidebar);
+  padding: 5px 18px;
+  border-bottom: 1px solid var(--line);
+}
+.studio-tools button, .tool-back, .site-remove {
+  font-size: 13px;
+  font-weight: 570;
+  padding: 6px 10px;
+  border-radius: 8px;
+}
+.studio-tools button:first-child { margin-right: auto; }
+.studio-tools button:first-child > span:first-of-type::first-letter { text-transform: uppercase; }
+.studio-tools button:hover:not(:disabled), .tool-back:hover { background: var(--panel); }
+.studio-tools .tool-deploy, .tool-tag, .tool-stack .tool-notice {
+  background: var(--tint);
+  color: var(--green);
+}
+.studio-tools svg { font-size: 16px; }
+.tool-tag {
+  padding: 1px 7px;
+  font-size: 12px;
+  border-radius: 6px;
+  font-weight: 600;
+}
+.tool-dialog {
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  padding: 20px 24px 24px;
+  width: min(560px, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  box-shadow: 0 18px 60px #071d182e;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.tool-dialog header { justify-content: space-between; margin-bottom: 16px; }
+.tool-dialog h2 { font-size: 20px; font-weight: 650; letter-spacing: -.025em; }
+.tool-dialog h3 { font-size: 16px; font-weight: 620; }
+.tool-stack, .site-link { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.tool-stack p { color: var(--muted); }
+.tool-stack .form-error, .site-remove { color: var(--danger); }
+.tool-stack .tool-warning { color: var(--amber); }
+.tool-stack .tool-notice { padding: 8px 12px; border-radius: 8px; }
+.tool-back { justify-self: start; color: var(--green); padding-left: 0; }
+.tool-back:hover { text-decoration: underline; }
+.version-row {
+  text-align: left;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  gap: 12px;
+  font-size: 13px;
+  font-weight: 550;
+}
+.version-row:first-of-type:disabled { opacity: 1; background: var(--subtle); }
+.version-row:hover:enabled { border-color: var(--green); }
+.version-row > strong {
+  font-family: var(--mono);
+  padding: 7px;
+  min-width: 36px;
+  text-align: center;
+  color: var(--green);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+}
+.version-row > :last-child, .site-link small { margin-left: auto; flex: none; }
+.tool-dialog small { display: block; color: var(--muted); font-size: 12px; font-weight: 400; }
+.version-changes, .site-link, .site-files {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--subtle);
+}
+.site-link { padding: 14px; }
+.site-link h3 { color: var(--green); flex-wrap: wrap; }
+.site-link input { width: 100%; min-width: 0; font-size: 13px; }
+.site-actions { justify-content: flex-end; flex-wrap: wrap; }
+.site-remove { margin-right: auto; }
+.site-remove:hover { text-decoration: underline; }
+.tool-dialog summary { cursor: pointer; padding: 10px 12px; font-weight: 550; }
+.site-files ul, .version-changes pre {
+  font: 12px/1.6 var(--mono);
+  padding: 12px;
+  white-space: pre-wrap;
+  max-height: 24dvh;
+  overflow: auto;
+  background: var(--panel);
+}
+.version-changes details + details { border-top: 1px solid var(--line); }
+.version-changes strong, .version-changes summary span {
+  font-size: 12px;
+  padding: 6px 12px;
+  color: var(--green);
+}
+.version-changes strong { display: block; }
+@media (max-width: 540px) {
+  .studio-tools { padding: 4px 8px; gap: 4px; }
+  .studio-tools button { padding: 8px; gap: 6px; }
+  .studio-tools .tool-tag, .studio-tools .long-label { display: none; }
+  .tool-dialog { padding: 16px; }
+  .tool-dialog .btn { min-height: 40px; }
+  .site-actions > * { flex-grow: 1; }
+  .site-link { padding: 10px; }
+  .version-row { gap: 8px; padding: 8px; }
+  .site-link .btn { padding: 6px 8px; }
+}

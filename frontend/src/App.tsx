@@ -6,6 +6,7 @@ import { getSession, subscribeSession } from "./services/api";
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const AIWorkspace = lazy(() => import("./pages/AIWorkspace"));
 const Studio = lazy(() => import("./studio/Studio"));
+const PublishedSite = lazy(() => import("./studio/PublishedSite"));
 
 function ProjectPage() {
   const [params] = useSearchParams();
@@ -16,6 +17,18 @@ function ProjectPage() {
 }
 
 export default function App() {
+  const site = new URLSearchParams(window.location.search).get("site");
+  if (window.location.pathname === "/" && site !== null) {
+    return (
+      <Suspense fallback={<p className="page-loading" role="status">Opening site…</p>}>
+        <PublishedSite slug={site} />
+      </Suspense>
+    );
+  }
+  return <PrivateWorkspace />;
+}
+
+function PrivateWorkspace() {
   const session = useSyncExternalStore(subscribeSession, getSession);
 
   return (
