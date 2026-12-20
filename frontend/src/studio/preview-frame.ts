@@ -4,6 +4,7 @@ import * as ReactDOM from 'react-dom'
 import * as client from 'react-dom/client'
 import * as jsxRuntime from 'react/jsx-runtime'
 import type { PreviewData } from './preview'
+import { captureConsole, sourceLabel } from './consoleBridge'
 
 type Exports = { default?: ComponentType; App?: ComponentType }
 type Module = { exports: Exports }
@@ -30,7 +31,10 @@ function temporaryStorage(): Storage {
   }
 }
 
-function report(error: unknown) {
+let reportToStudio: ReturnType<typeof captureConsole> | undefined
+
+function report(error: unknown, filename?: string) {
+  const text = reportToStudio ? reportToStudio(error, filename) : error instanceof Error ? error.message : String(error)
   const notice = document.createElement('div')
   notice.role = 'alert'
   notice.style.cssText = 'margin:18px;padding:16px;border-radius:10px;color:#8a2e33;background:#fff1ee;font:14px/1.5 system-ui;overflow-wrap:anywhere'
@@ -38,14 +42,14 @@ function report(error: unknown) {
   title.textContent = 'Preview stopped'
   const message = document.createElement('pre')
   message.style.whiteSpace = 'pre-wrap'
-  message.textContent = error instanceof Error ? error.message : String(error)
+  message.textContent = text
   notice.append(title, message, 'Check your code and edit the file to try again.')
   document.body.replaceChildren(notice)
 }
 
 window.addEventListener('error', event => {
   event.preventDefault()
-  report(event.error || event.message)
+  report(event.error ?? event.message, event.filename)
 })
 window.addEventListener('unhandledrejection', event => {
   event.preventDefault()
@@ -87,12 +91,13 @@ function run(data: PreviewData, nonce: string) {
     style.textContent = sheet
     document.head.append(style)
   }
-  for (const { path, code, imports: dependencies } of data.modules) {
+  for (const [index, { path, code, imports: dependencies }] of data.modules.entries()) {
     imports.set(path, new Map(dependencies))
     // Insert a script node, never interpolate the source into parsed markup.
     const script = document.createElement('script')
     script.nonce = nonce
     script.textContent = `window.__previewRegister(${JSON.stringify(path)}, function(exports, module, require) {\n${code}\n})`
+    if (reportToStudio) script.textContent += '\n//# sourceURL=' + sourceLabel(index)
     document.head.append(script)
     script.remove()
   }
@@ -118,7 +123,7 @@ function run(data: PreviewData, nonce: string) {
     if (path !== data.app) continue
     const App = exports.default ?? exports.App
     if (App) {
-      client.createRoot(document.getElementById('root')!, { onUncaughtError: report })
+      client.createRoot(document.getElementById('root')!, { onUncaughtError: error => report(error) })
         .render(React.createElement(App))
     } else if (/(^|\/)App\.[jt]sx?$/i.test(path)) {
       throw new Error(`Export your React component as the default export of ${path}.`)
@@ -128,7 +133,9 @@ function run(data: PreviewData, nonce: string) {
 
 try {
   const payload = document.getElementById('preview-payload')!.textContent!
-  run(JSON.parse(payload), document.currentScript!.nonce!)
+  const { data, channel } = JSON.parse(payload)
+  if (channel) reportToStudio = captureConsole(channel, data.modules)
+  run(data, document.currentScript!.nonce!)
 } catch (error) {
   report(error)
 }

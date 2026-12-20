@@ -70,6 +70,8 @@
   justify-content: center;
 }
 .studio-banner button { font-weight: 600; text-decoration: underline; }
+.fix-banner { flex-wrap: wrap; gap: 4px 16px; }
+.fix-banner span { min-width: 0; }
 .studio-error { background: color-mix(in srgb, var(--danger) 8%, var(--panel)); color: var(--danger); }
 .studio-grid {
   flex: 1;

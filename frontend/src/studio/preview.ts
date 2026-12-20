@@ -1,8 +1,19 @@
-import { parse, type AnyNode } from 'acorn'
+import { getLineInfo, parse, type AnyNode } from 'acorn'
 import { transform } from 'sucrase'
-import { renderDocument } from './previewDocument'
 
 export type PreviewFile = { path: string; content: string }
+
+// Keep the repair target separate from the message. Import paths and parser
+// messages are user-controlled and must never decide which file gets edited.
+export class PreviewError extends Error {
+  readonly path: string
+
+  constructor(path: string, message: string, options?: ErrorOptions) {
+    super(path ? `${path} · ${message}` : message, options)
+    this.name = 'PreviewError'
+    this.path = path
+  }
+}
 
 type Module = { path: string; code: string; imports: [string, string][] }
 export type PreviewData = {
@@ -25,18 +36,19 @@ const tailwindCDN = /^(?:https?:)?\/\/(?:cdn\.tailwindcss\.com(?:[/?#]|$)|cdn\.j
 // can enter the preview, and long-running loops get a time check in the frame.
 function compile(path: string, source: string) {
   const { code } = transform(source, {
-    filePath: path,
     transforms: /\.tsx?$/i.test(path) ? ['typescript', 'jsx', 'imports'] : ['jsx', 'imports'],
     jsxRuntime: 'automatic',
     production: true,
   })
-  const imports = new Set<string>()
+  const imports = new Map<string, number>()
   const edits: [number, string][] = []
   function visit(node: AnyNode) {
     if (node.type === 'CallExpression' && node.callee.type === 'Identifier' && node.callee.name === 'require') {
       const arg = node.arguments[0]
-      if (arg?.type !== 'Literal' || typeof arg.value !== 'string') throw new Error('Use a static import path.')
-      imports.add(arg.value)
+      if (arg?.type !== 'Literal' || typeof arg.value !== 'string') {
+        throw new Error(`Line ${getLineInfo(code, node.start).line} · Use a static import path.`)
+      }
+      if (!imports.has(arg.value)) imports.set(arg.value, node.start)
     }
     if (node.type === 'WhileStatement' || node.type === 'DoWhileStatement' ||
         node.type === 'ForStatement' || node.type === 'ForOfStatement' || node.type === 'ForInStatement') {
@@ -56,7 +68,9 @@ function compile(path: string, source: string) {
     result += code.slice(offset, index) + text
     offset = index
   }
-  return { code: result + code.slice(offset), imports }
+  // Sucrase preserves line numbers but can move columns. Only locate a
+  // dependency if resolution fails, before loop guards change its offset.
+  return { code: result + code.slice(offset), imports, lineAt: (offset: number) => getLineInfo(code, offset).line }
 }
 
 export function prepare(files: PreviewFile[], activePath: string) {
@@ -67,25 +81,35 @@ export function prepare(files: PreviewFile[], activePath: string) {
     || paths.find(path => /(^|\/)App\.[jt]sx?$/i.test(path))
     || paths.find(path => /(^|\/)(main|index)\.[jt]sx?$/i.test(path))
     || paths.find(path => html.test(path) || /\.[jt]sx$/i.test(path))
-  if (!entry) throw new Error('Add an App.jsx, App.tsx or index.html file to start a live preview.')
+  if (!entry) throw new PreviewError('', 'Add an App.jsx, App.tsx or index.html file to start a live preview.')
 
   const root = entry.match(/^.*?frontend\//i)?.[0] ?? ''
   const sources = new Map(files.filter(file => paths.includes(file.path) && file.path.startsWith(root))
     .map(file => [file.path, file.content]))
   const data: PreviewData = { markup: '<div id="root"></div>', styles: [], modules: [], scripts: [] }
   const seen = new Set<string>()
+  const inline = new Set<string>()
 
-  function resolve(from: string, request: string) {
+  const issue = (path: string, message: string, options?: ErrorOptions) => inline.has(path)
+    ? new PreviewError(entry, 'Inline script · ' + message, options)
+    : new PreviewError(path, message, options)
+
+  function resolve(from: string, request: string, line?: () => number) {
+    const fail = (message: string) => issue(from, line ? `Line ${line()} · ${message}` : message)
+    const [resource] = request.split(/[?#]/)
     const parts = request.startsWith('/') ? [] : from.slice(root.length).split('/').slice(0, -1)
-    for (const part of request.split(/[?#]/)[0].split('/')) {
+    for (const part of resource.split('/')) {
       if (part === '..') {
-        if (!parts.pop()) throw new Error(`Path outside the preview directory in ${from}.`)
+        if (!parts.pop()) throw fail(`“${resource}” points outside the preview directory.`)
       } else if (part && part !== '.') parts.push(part)
     }
     const base = root + parts.join('/')
     const match = [base, ...extensions.flatMap(ext => [base + ext, base + '/index' + ext])]
       .find(path => sources.has(path))
-    if (!match) throw new Error(`Could not find “${request}” referenced by ${from}.`)
+    if (!match) throw fail(`Could not find “${resource}”. Check the path or add the missing file.`)
+    if (!script.test(match) && !/\.css$/i.test(match)) {
+      throw fail(`Unsupported preview file “${match}”. Reference a local script or stylesheet.`)
+    }
     return match
   }
 
@@ -98,20 +122,22 @@ export function prepare(files: PreviewFile[], activePath: string) {
       data.modules.push({ path, code: '', imports: [] })
       return
     }
-    if (!script.test(path)) throw new Error(`Unsupported preview file “${path}”.`)
     let compiled
     try {
       compiled = compile(path, source)
     } catch (error) {
-      throw new Error(`${path} · ${error instanceof Error ? error.message : 'Check the syntax.'}`, { cause: error })
+      const detail = error instanceof Error ? error.message : 'Check the syntax.'
+      const message = detail.replace(/^(.+) \((\d+):\d+\)$/, 'Line $2 · $1')
+      throw issue(path, message, { cause: error })
     }
     const imports: Module['imports'] = []
-    for (const request of compiled.imports) {
+    for (const [request, offset] of compiled.imports) {
       if (libraries.has(request)) continue
+      const line = () => compiled.lineAt(offset)
       if (!/^(?:\.{1,2}\/|\/(?!\/))/.test(request)) {
-        throw new Error(`${path} imports “${request}”. The preview supports React, React DOM and local files only.`)
+        throw issue(path, `Line ${line()} · Cannot import “${request.split(/[?#]/)[0]}”. Use React, React DOM or local files.`)
       }
-      const target = resolve(path, request)
+      const target = resolve(path, request, line)
       imports.push([request, target])
       add(target)
     }
@@ -128,11 +154,12 @@ export function prepare(files: PreviewFile[], activePath: string) {
       const href = link.getAttribute('href')?.trim()
       if (href && link.relList.contains('stylesheet') && !external.test(href)) {
         const path = resolve(entry, href)
-        if (!/\.css$/i.test(path)) throw new Error(`Expected a CSS file at “${href}”.`)
+        if (!/\.css$/i.test(path)) throw issue(entry, `Expected a CSS file at “${path}”.`)
         add(path)
       }
       link.remove()
     }
+    let nextInline = 0
     for (const element of Array.from(fragment.querySelectorAll('script'))) {
       const src = element.getAttribute('src')?.trim()
       const type = element.getAttribute('type')?.trim()
@@ -144,8 +171,15 @@ export function prepare(files: PreviewFile[], activePath: string) {
         continue
       }
       if (!type || /^(module|(?:text|application)\/javascript)$/i.test(type)) {
-        const path = src ? resolve(entry, src) : `${entry}.inline-${data.scripts.length}.js`
-        if (!src) sources.set(path, element.textContent ?? '')
+        let path: string
+        if (src) {
+          path = resolve(entry, src)
+          if (!script.test(path)) throw issue(entry, `Expected a script at “${path}”.`)
+        } else {
+          do { path = `${entry}.inline-${nextInline++}.js` } while (sources.has(path))
+          inline.add(path)
+          sources.set(path, element.textContent ?? '')
+        }
         add(path)
         data.scripts.push(path)
       }
@@ -157,8 +191,4 @@ export function prepare(files: PreviewFile[], activePath: string) {
     data.app = entry
   }
   return { entry, bundle: data }
-}
-
-export async function buildPreview(files: PreviewFile[], activePath: string) {
-  return renderDocument(prepare(files, activePath).bundle)
 }

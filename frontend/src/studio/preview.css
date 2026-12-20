@@ -1,6 +1,7 @@
 .live-preview {
   display: grid;
-  grid-template-rows: 46px minmax(0, 1fr);
+  grid-template-rows: 46px minmax(0, 1fr) auto;
+  container-type: inline-size;
   grid-template-columns: minmax(0, 1fr);
   height: 100%;
   min-height: 0;

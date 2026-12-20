@@ -18,6 +18,30 @@ MAX_TOTAL_CHARS = 1_000_000
 # ZIP names must be relative and unambiguous after extraction on Windows too.
 _DEVICE = re.compile(r"(?i)(?:con|prn|aux|nul|com[0-9]|lpt[0-9])")
 
+# Shared safeguards for sending preview data to an AI provider or a published site.
+_PRIVATE = {"backend", "server", "node_modules", "credentials", "secrets"}
+_CREDENTIAL = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----"
+    r"|\b(?:github_pat_|gh[pousr]_|gsk_|sk-|AIza)[A-Za-z0-9_-]{16,}"
+    r"|(?:AKIA|ASIA)[A-Z0-9]{16}"
+    r"|\beyJ[A-Za-z0-9_-]{1,512}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{10,}"
+    r"|://[^\s/:@]{1,128}:[^\s/@]{1,512}@"
+    r"|(?i:bearer\s+[A-Za-z0-9_.-]{12,}"
+    r"|[?&](?:api[_-]?key|access[_-]?token|password|token)=[^&\s'\"]{8,}"
+    r"|(?:api[_-]?key|secret|password|token)['\"]?\s*[:=]\s*['\"\x60][^\s'\"\x60]{8,})"
+)
+
+
+def contains_credentials(value: str) -> bool:
+    return _CREDENTIAL.search(value) is not None
+
+
+def is_frontend_path(path: str) -> bool:
+    return all(
+        not part.startswith(".") and part.partition(".")[0] not in _PRIVATE
+        for part in path.lower().split("/")
+    )
+
 
 def safe_path(path: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9._@()+ /-]+", path):
@@ -94,12 +118,38 @@ class VersionInfo(BaseModel):
         return value.astimezone(timezone.utc) if value.tzinfo else value.replace(tzinfo=timezone.utc)
 
 
-class EditRequest(BaseModel):
+class EditableFile(BaseModel):
     model_config = ConfigDict(extra="forbid")
     path: PathName
     content: Annotated[str, Field(max_length=40_000), AfterValidator(text_only)]
+
+
+class EditRequest(EditableFile):
     instruction: Annotated[
         str,
         StringConstraints(strip_whitespace=True, min_length=1, max_length=4_000),
         AfterValidator(text_only),
     ]
+
+
+class FixRequest(EditableFile):
+    diagnostic: Annotated[
+        str,
+        StringConstraints(strip_whitespace=True, min_length=1, max_length=1_000),
+        AfterValidator(text_only),
+    ]
+
+    @field_validator("path")
+    @classmethod
+    def preview_source(cls, path: str) -> str:
+        extensions = (".htm", ".html", ".css", ".js", ".jsx", ".ts", ".tsx", ".mjs")
+        if not is_frontend_path(path) or not path.lower().endswith(extensions):
+            raise ValueError("AI fixes require a preview source file")
+        return path
+
+    @field_validator("path", "content", "diagnostic")
+    @classmethod
+    def check_for_credentials(cls, value: str) -> str:
+        if contains_credentials(value):
+            raise ValueError("Remove possible credentials before requesting an AI fix")
+        return value

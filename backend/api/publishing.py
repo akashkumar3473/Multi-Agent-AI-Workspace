@@ -11,8 +11,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from api.studio import Database, OwnedProject, _snapshot
 from models.publication import Publication
-from schemas.publication import PublicationStatus, PublishRequest, is_frontend_path
-from schemas.studio import Snapshot
+from schemas.publication import PublicationStatus, PublishRequest
+from schemas.studio import Snapshot, is_frontend_path
 
 _HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 _MANAGE = "/studio/{project_id}/publication"
