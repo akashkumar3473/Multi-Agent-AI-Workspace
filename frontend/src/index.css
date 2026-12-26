@@ -221,6 +221,20 @@ label > textarea,
   flex-direction: column;
   padding: clamp(22px, 3vw, 52px) clamp(20px, 4vw, 72px);
 }
+.auth-home {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 8px;
+  min-height: 44px;
+}
+.auth-home > svg {
+  font-size: 18px;
+  color: var(--muted);
+}
+.auth-home:hover > svg {
+  color: var(--green);
+}
 .auth-form {
   display: grid;
   gap: 21px;

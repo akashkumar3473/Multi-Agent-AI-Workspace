@@ -4,6 +4,8 @@ Create a project, run five specialized agents, review their outputs and discuss 
 
 ## Find your way around
 
+- The public home page includes a sample project walkthrough. Choose **Watch demo** to see the workflow without signing in or consuming AI requests. Choose **Get started** to register or **Sign in** to return to your workspace.
+- Bookmark `/?auth=signin` or `/?auth=register` to open either form directly. Signed-in visitors go straight to Projects. Shared frontend links using `/?site=…` stay independent of sign-in.
 - On **Projects**, type an idea or attach a plain text or Markdown brief. Review the description, name the project and choose **Create project**. The brief stays in the browser until you submit it.
 - Search titles and descriptions, filter by status, or star a project for **Favorites**. Switch between grid and list. Choose **Preview** to open saved or generated frontend files directly from a card.
 - Press **Ctrl+K** or **Cmd+K** for quick search. From the dashboard, search for a project by name to open it in Studio. On a phone, use the magnifying glass in the header and the four navigation links at the bottom.
