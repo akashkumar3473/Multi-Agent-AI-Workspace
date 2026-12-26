@@ -1,5 +1,6 @@
-import { useState, type FormEvent } from "react";
-import { LuArrowRight, LuEye, LuEyeOff } from "react-icons/lu";
+import { useLayoutEffect, useState, type FormEvent } from "react";
+import { Link, useNavigate } from "react-router-dom";
+import { LuArrowLeft, LuArrowRight, LuEye, LuEyeOff } from "react-icons/lu";
 import { Brand } from "../components/Brand";
 import AppearanceButton from "../components/AppearanceButton";
 import api, { apiError, sessionExpired, signIn } from "../services/api";
@@ -99,14 +100,18 @@ function PipelineArt() {
   );
 }
 
-export default function Login() {
-  const [register, setRegister] = useState(false);
+export default function Login({ register }: { register: boolean }) {
+  const navigate = useNavigate();
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState(
-    sessionExpired() ? "Your session expired. Sign in again." : "",
+    !register && sessionExpired() ? "Your session expired. Sign in again." : "",
   );
+
+  useLayoutEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [register]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -127,7 +132,7 @@ export default function Login() {
       if (register) {
         await api.post("/auth/register", { name, email, password });
         form.querySelector<HTMLInputElement>("[name=password]")!.value = "";
-        setRegister(false);
+        navigate("/?auth=signin", { replace: true });
         setVisible(false);
         setNotice("Account created. Sign in to continue.");
       } else {
@@ -151,7 +156,12 @@ export default function Login() {
   return (
     <main className="auth">
       <section className="auth-panel">
-        <div className="nav-brand"><Brand /><AppearanceButton compact /></div>
+        <div className="nav-brand">
+          <Link className="auth-home" to="/" aria-label="Back to home" title="Back to home">
+            <LuArrowLeft aria-hidden /><Brand />
+          </Link>
+          <AppearanceButton compact />
+        </div>
         <form className="auth-form" onSubmit={submit}>
           <h1>{register ? "Create your account" : "Welcome back"}</h1>
           <p>{register ? "Set up your CodeForge AI workspace." : "Sign in to your workspace."}</p>
@@ -221,7 +231,7 @@ export default function Login() {
               type="button"
               disabled={busy}
               onClick={() => {
-                setRegister(!register);
+                navigate(register ? "/?auth=signin" : "/?auth=register", { replace: true });
                 setError("");
                 setNotice("");
                 setVisible(false);

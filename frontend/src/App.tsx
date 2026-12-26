@@ -1,12 +1,21 @@
 import { lazy, Suspense, useSyncExternalStore } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useSearchParams } from "react-router-dom";
 import Login from "./pages/Login";
-import { getSession, subscribeSession } from "./services/api";
+import { getSession, sessionExpired, subscribeSession } from "./services/api";
 
+const Landing = lazy(() => import("./pages/Landing"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
 const AIWorkspace = lazy(() => import("./pages/AIWorkspace"));
 const Studio = lazy(() => import("./studio/Studio"));
 const PublishedSite = lazy(() => import("./studio/PublishedSite"));
+
+function PublicPage() {
+  // Render serves the app at a fixed set of paths. Query links also work on refresh.
+  const [params] = useSearchParams();
+  const mode = params.get("auth");
+  if (mode === "signin" || mode === "register") return <Login register={mode === "register"} />;
+  return <Landing />;
+}
 
 function ProjectPage() {
   const [params] = useSearchParams();
@@ -30,6 +39,7 @@ export default function App() {
 
 function PrivateWorkspace() {
   const session = useSyncExternalStore(subscribeSession, getSession);
+  const signedOut = <Navigate replace to={sessionExpired() ? "/?auth=signin" : "/"} />;
 
   return (
     <BrowserRouter>
@@ -42,14 +52,14 @@ function PrivateWorkspace() {
       >
         {/* Remount private views if another tab changes accounts. */}
         <Routes key={session}>
-          <Route path="/" element={session ? <Navigate replace to="/dashboard" /> : <Login />} />
+          <Route path="/" element={session ? <Navigate replace to="/dashboard" /> : <PublicPage />} />
           <Route
             path="/dashboard"
-            element={session ? <ProjectPage /> : <Navigate replace to="/" />}
+            element={session ? <ProjectPage /> : signedOut}
           />
           <Route
             path="/workspace"
-            element={session ? <AIWorkspace /> : <Navigate replace to="/" />}
+            element={session ? <AIWorkspace /> : signedOut}
           />
           <Route path="*" element={<Navigate replace to="/" />} />
         </Routes>

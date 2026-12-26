@@ -1,6 +1,7 @@
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
+import { checkLanding } from "./landing.mjs";
 import { checkVoice } from "./voice.mjs";
 import { checkStudio } from "./studio.mjs";
 const browser = await chromium.launch({
@@ -72,6 +73,7 @@ const check = async (stage) => {
 };
 try {
   await page.goto(app);
+  await checkLanding(page, { button, check, show, requests });
   await button("Sign in").waitFor();
   await show("login");
   await check("sign-in");
