@@ -2,6 +2,13 @@
 
 Create a project, run five specialized agents, review their outputs and discuss the result in chat. The testing agent drafts a test plan. Project Studio lets you edit the generated files and preview the frontend in your browser.
 
+## Find your way around
+
+- On **Projects**, type an idea or attach a plain text or Markdown brief. Review the description, name the project and choose **Create project**. The brief stays in the browser until you submit it.
+- Search titles and descriptions, filter by status, or star a project for **Favorites**. Switch between grid and list. Choose **Preview** to open saved or generated frontend files directly from a card.
+- Press **Ctrl+K** or **Cmd+K** for quick search. From the dashboard, search for a project by name to open it in Studio. On a phone, use the magnifying glass in the header and the four navigation links at the bottom.
+- Choose **Appearance** from the sidebar or mobile menu. Theme, starred project IDs, layout and sidebar preferences stay in this browser. They do not sync between devices.
+
 ## Edit and preview a project
 
 Choose **Open studio** on a project or in its details. Studio opens your saved files or extracts recognizable files from the latest Coding Agent response. For a project without usable files, choose **Add starter page** or create a file. Older responses may have missing files or imports. The complete original response is still available in Agent outputs.
@@ -14,6 +21,8 @@ Choose **Open studio** on a project or in its details. Studio opens your saved f
 Pages that reference the Tailwind browser CDN use the bundled Tailwind utilities in Studio. Other external scripts are skipped. Preview code can use temporary `localStorage` and `sessionStorage` for interactions like a game theme. These reset when the preview reloads and are separate from your account and saved project files.
 
 Rerunning the workflow leaves the saved working copy intact. Reopen Studio and choose **Load generated files** to replace the open files with the latest generated version. This discards unsaved edits after confirmation. Choose **Save all** to keep the imported files as a new version.
+
+In Studio, filter the file tree with **Find a file**. Closing a tab keeps its edits in the working copy until you save or leave. On larger screens, drag the divider or focus it and use the arrow keys to resize the split. Double-click the divider or press Enter to reset it.
 
 ## Use Project AI
 

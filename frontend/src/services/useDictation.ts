@@ -43,10 +43,18 @@ function append(text: string, phrase: string) {
   return text + (space ? " " : "") + phrase;
 }
 
-export default function useDictation() {
+function speechEngine() {
   const browser = window as SpeechWindow;
-  const Engine = browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
-  const supported = window.isSecureContext && typeof Engine === "function";
+  return browser.SpeechRecognition ?? browser.webkitSpeechRecognition;
+}
+
+export function supportsDictation() {
+  return window.isSecureContext && typeof speechEngine() === "function";
+}
+
+export default function useDictation() {
+  const Engine = speechEngine();
+  const supported = supportsDictation();
   const current = useRef<Session | null>(null);
   const [active, setActive] = useState<{ field: Field; phase: Phase } | null>(null);
   const [error, setError] = useState("");

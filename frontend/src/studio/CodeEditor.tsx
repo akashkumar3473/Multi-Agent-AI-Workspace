@@ -10,7 +10,8 @@ import { markdown } from "@codemirror/lang-markdown";
 import { python } from "@codemirror/lang-python";
 import { json } from "@codemirror/lang-json";
 import { oneDark } from "@codemirror/theme-one-dark";
-import { LuFileCode, LuRedo2, LuUndo2 } from "react-icons/lu";
+import { LuRedo2, LuUndo2 } from "react-icons/lu";
+import { Breadcrumbs } from "./StudioPanes";
 
 function language(path: string) {
   const ext = path.split(".").pop()?.toLowerCase() ?? "";
@@ -41,6 +42,10 @@ export default function CodeEditor({ path, content, locked, reviewing, onEdit, j
 
   useLayoutEffect(() => {
     const dark = matchMedia("(prefers-color-scheme: dark)");
+    const themeStyle = () => {
+      const override = document.documentElement.dataset.theme;
+      return (override ? override === "dark" : dark.matches) ? oneDark : [];
+    };
     const theme = new Compartment();
     const editor = new EditorView({
       parent: host.current!,
@@ -52,7 +57,7 @@ export default function CodeEditor({ path, content, locked, reviewing, onEdit, j
         EditorState.tabSize.of(2),
         EditorView.lineWrapping,
         EditorView.contentAttributes.of({ "aria-label": "Edit " + path }),
-        theme.of(dark.matches ? oneDark : []),
+        theme.of(themeStyle()),
         mode.current.of([]),
         EditorView.updateListener.of((update) => {
           if (update.docChanged) changed(update.state.doc.toString());
@@ -60,10 +65,13 @@ export default function CodeEditor({ path, content, locked, reviewing, onEdit, j
       ],
     });
     view.current = editor;
-    const updateTheme = () => editor.dispatch({ effects: theme.reconfigure(dark.matches ? oneDark : []) });
+    const updateTheme = () => editor.dispatch({ effects: theme.reconfigure(themeStyle()) });
+    const observer = new MutationObserver(updateTheme);
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
     dark.addEventListener("change", updateTheme);
     return () => {
       dark.removeEventListener("change", updateTheme);
+      observer.disconnect();
       editor.destroy();
       view.current = null;
     };
@@ -101,8 +109,7 @@ export default function CodeEditor({ path, content, locked, reviewing, onEdit, j
   return (
     <>
       <div className="studio-path">
-        <LuFileCode aria-hidden />
-        <span title={path}>{path}</span>
+        <Breadcrumbs path={path} />
         <button className="icon-btn" aria-label="Undo" title="Undo" disabled={locked}
           onClick={() => view.current && undo(view.current)}><LuUndo2 /></button>
         <button className="icon-btn" aria-label="Redo" title="Redo" disabled={locked}

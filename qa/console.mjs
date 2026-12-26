@@ -26,7 +26,9 @@ export async function checkConsole(page, preview, { button, check, show }) {
     await page.reload();
     await log.getByText(/missing-file.js/).waitFor();
     await log.getByRole("button", { name: path }).click();
-    await page.locator(".studio-path span").filter({ hasText: path }).waitFor();
+    await page.getByRole("button", { name: "Switch to " + path, exact: true })
+      .and(page.locator('[aria-current="true"]')).waitFor();
+    assert.equal(await page.locator(".editor-crumbs").getAttribute("title"), path);
     widget.content = "export default function Widget() { const count = ; }";
     await page.reload();
     await log.getByText(/Line 1/).waitFor();
