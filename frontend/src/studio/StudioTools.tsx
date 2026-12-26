@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { FaGithub } from "react-icons/fa6";
-import { LuHistory, LuRocket, LuSparkles, LuX } from "react-icons/lu";
+import { LuHistory, LuPanelLeftClose, LuPanelLeftOpen, LuRocket, LuSparkles, LuX } from "react-icons/lu";
 import type { Snapshot } from "./Studio";
 import "./tools.css";
 
@@ -22,7 +22,9 @@ interface Props {
   conflict: boolean;
   locked: boolean;
   onRestored: (data: Snapshot) => void;
-  onProject: () => void;
+  onProject?: () => void;
+  onToggleTree?: () => void;
+  collapsed: boolean;
 }
 
 export interface ProjectPanel {
@@ -33,7 +35,9 @@ export interface ProjectPanel {
   onBusy: (busy: boolean) => void;
 }
 
-export default function StudioTools({ url, saved, active, dirty, conflict, locked, onRestored, onProject }: Props) {
+export default function StudioTools({
+  url, saved, active, dirty, conflict, locked, onRestored, onProject, collapsed, onToggleTree,
+}: Props) {
   const [panel, setPanel] = useState<Panel>();
   const [busy, setBusy] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -54,13 +58,18 @@ export default function StudioTools({ url, saved, active, dirty, conflict, locke
   return (
     <>
       <div className="studio-tools" role="group" aria-label="Project tools">
-        <button disabled={locked} onClick={() => open("history")} aria-label="Version history">
+        {onToggleTree && <button aria-label={collapsed ? "Show explorer" : "Hide explorer"}
+          title={collapsed ? "Show explorer" : "Hide explorer"} aria-expanded={!collapsed}
+          aria-controls="studio-files" className="tree-toggle" onClick={onToggleTree}>
+          {collapsed ? <LuPanelLeftOpen /> : <LuPanelLeftClose />}
+        </button>}
+        <button className="history-launch" disabled={locked} onClick={() => open("history")} aria-label="Version history">
           <LuHistory /><span><span className="long-label">Version </span>history</span>
           {!!saved.revision && <span className="tool-tag">v{saved.revision}</span>}
         </button>
-        <button className="project-launch" aria-label="Project AI" disabled={locked || conflict} onClick={onProject}>
+        {onProject && <button className="project-launch" aria-label="Project AI" disabled={locked || conflict} onClick={onProject}>
           <LuSparkles /> Project AI
-        </button>
+        </button>}
         <button disabled={locked} aria-label="GitHub" title="GitHub" onClick={() => open("github")}><FaGithub /><span>GitHub</span></button>
         <button disabled={locked} aria-label="Deploy" title="Deploy" className="tool-deploy" onClick={() => open("deploy")}><LuRocket /><span>Deploy</span></button>
       </div>

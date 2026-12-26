@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { LuArrowRight, LuEye, LuEyeOff } from "react-icons/lu";
 import { Brand } from "../components/Brand";
+import AppearanceButton from "../components/AppearanceButton";
 import api, { apiError, sessionExpired, signIn } from "../services/api";
 
 function PipelineArt() {
@@ -150,7 +151,7 @@ export default function Login() {
   return (
     <main className="auth">
       <section className="auth-panel">
-        <Brand />
+        <div className="nav-brand"><Brand /><AppearanceButton compact /></div>
         <form className="auth-form" onSubmit={submit}>
           <h1>{register ? "Create your account" : "Welcome back"}</h1>
           <p>{register ? "Set up your CodeForge AI workspace." : "Sign in to your workspace."}</p>

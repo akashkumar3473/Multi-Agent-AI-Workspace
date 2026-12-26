@@ -107,7 +107,18 @@
   .pa-main { padding: 15px 12px; gap: 12px; }
   .pa-main h3 { font-size: 18px; }
   .pa-tabs { padding: 5px 7px; }
-  .pa-tabs button { padding: 6px 5px; font-size: 12px; flex: 1; }
+  .pa-tabs button { padding: 7px 5px; font-size: 12px; flex: 1; min-height: 46px; }
+  .pa-file-list label { min-height: 42px; font-size: 14px; }
+  .pa-file-list input[type=checkbox] { width: 18px; height: 18px; }
+  .pa-files button { min-height: 40px; }
+  .pa-budget button, .pa-link { min-height: 36px; }
+  .pa-proposal .pa-actions {
+    background: var(--panel);
+    position: sticky;
+    bottom: 0;
+    border-top: 1px solid var(--line);
+    padding-block: 8px;
+  }
   .pa-actions > small, .pa-actions > span { flex-basis: 100%; }
   .studio .pa-actions .btn { font-size: 12px; padding: 8px 9px; min-height: 38px; }
   .studio .pa-actions { gap: 6px; }

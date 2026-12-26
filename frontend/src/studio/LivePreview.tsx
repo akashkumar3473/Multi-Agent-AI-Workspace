@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { LuMaximize, LuMonitor, LuRefreshCw, LuSmartphone, LuTablet, LuUnplug } from 'react-icons/lu'
+import { LuExpand, LuMaximize, LuMinimize, LuMonitor, LuRefreshCw, LuSmartphone, LuTablet, LuUnplug } from 'react-icons/lu'
 import { prepare, PreviewError, type PreviewFile } from './preview'
 import { renderDocument } from './previewDocument'
 import { redactDiagnostic } from './consoleBridge'
@@ -27,6 +27,8 @@ interface Preview {
 export default function LivePreview({ files, activePath, ...actions }:
   { files: PreviewFile[]; activePath: string } & ConsoleActions) {
   const container = useRef<HTMLDivElement>(null)
+  const root = useRef<HTMLElement>(null)
+  const [fullscreen, setFullscreen] = useState(false)
   const frame = useRef<HTMLIFrameElement>(null)
   const [preset, setPreset] = useState(0)
   const [available, setAvailable] = useState(0)
@@ -36,6 +38,35 @@ export default function LivePreview({ files, activePath, ...actions }:
   const page = /\.html?$/i.test(activePath) ? activePath : ''
   const stale = preview?.files !== files || preview.page !== page || preview.refresh !== refresh
   const scale = preset && available ? Math.min(1, available / preset) : 1
+
+  function exitFullscreen() {
+    setFullscreen(false)
+    if (document.fullscreenElement === root.current && document.fullscreenElement) {
+      void document.exitFullscreen().catch(() => {})
+    }
+  }
+
+  function toggleFullscreen() {
+    if (fullscreen) return exitFullscreen()
+    // Keep the same frame and its running state when the platform only
+    // supports a viewport-sized preview (e.g. some phone browsers).
+    setFullscreen(true)
+    if (document.fullscreenEnabled) void root.current?.requestFullscreen().catch(() => {})
+  }
+
+  useEffect(() => {
+    if (!fullscreen) return
+    function changed() { if (!document.fullscreenElement) setFullscreen(false) }
+    function escape(event: KeyboardEvent) {
+      if (event.key === 'Escape' && !document.fullscreenElement) setFullscreen(false)
+    }
+    document.addEventListener('fullscreenchange', changed)
+    document.addEventListener('keydown', escape)
+    return () => {
+      document.removeEventListener('fullscreenchange', changed)
+      document.removeEventListener('keydown', escape)
+    }
+  }, [fullscreen])
 
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setAvailable(entry.contentRect.width))
@@ -68,9 +99,9 @@ export default function LivePreview({ files, activePath, ...actions }:
   }, [files, page, refresh])
 
   return (
-    <section className="live-preview" aria-label="Live preview">
+    <section ref={root} className="live-preview" aria-label="Live preview" data-fullscreen={fullscreen}>
       <div className="live-toolbar">
-        <h2>Live preview</h2>
+        <h2><i data-status={stale ? "loading" : preview?.problem ? "error" : "ready"} />Live preview</h2>
         <div role="group" aria-label="Preview width">
           {sizes.map(({ name, width, Icon }) => (
             <button
@@ -83,6 +114,10 @@ export default function LivePreview({ files, activePath, ...actions }:
         </div>
         <button type="button" aria-label="Refresh preview" title="Refresh preview" onClick={() => setRefresh(n => n + 1)}>
           <LuRefreshCw />
+        </button>
+        <button type="button" aria-label={fullscreen ? "Exit fullscreen" : "Fullscreen preview"}
+          title={fullscreen ? "Exit fullscreen" : "Fullscreen preview"} onClick={toggleFullscreen}>
+          {fullscreen ? <LuMinimize /> : <LuExpand />}
         </button>
       </div>
       <div ref={container} className="live-canvas">
@@ -104,7 +139,10 @@ export default function LivePreview({ files, activePath, ...actions }:
           )}
       </div>
       <PreviewConsole key={preview?.channel} run={preview} frame={frame} stale={stale}
-        expanded={expanded} onExpand={setExpanded} {...actions} />
+        expanded={expanded} onExpand={setExpanded} {...actions}
+        onOpen={path => { exitFullscreen(); actions.onOpen(path) }}
+        onFix={(...args) => { exitFullscreen(); actions.onFix(...args) }}
+        onProjectFix={(...args) => { exitFullscreen(); actions.onProjectFix(...args) }} />
     </section>
   )
 }

@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
-  LuAtom, LuChevronDown, LuChevronRight, LuFileCode, LuFileJson, LuFilePlus2,
-  LuFileText, LuFolder, LuFolderOpen, LuPalette, LuPencil, LuTrash2,
+  LuChevronDown, LuChevronRight, LuFilePlus2,
+  LuFolder, LuFolderOpen, LuPencil, LuSearch, LuTrash2, LuX,
 } from "react-icons/lu";
 import "./explorer.css";
 import { pathError } from "./filePath";
+import { FileIcon } from "./StudioPanes";
 
 type SourceFile = { path: string; content: string };
 type ExplorerProps = {
@@ -34,18 +35,14 @@ function fileTree(files: SourceFile[]) {
   return root;
 }
 
-function FileIcon({ name }: { name: string }) {
-  if (/\.[jt]sx$/i.test(name)) return <LuAtom className="explorer-react" />;
-  if (/\.css$/i.test(name)) return <LuPalette className="explorer-css" />;
-  if (/\.json$/i.test(name)) return <LuFileJson className="explorer-json" />;
-  if (/\.(m?js|ts|html?|py)$/i.test(name)) return <LuFileCode className="explorer-code" />;
-  return <LuFileText />;
-}
-
 export default function FileExplorer({
   files, saved, activePath, disabled, onSelect, onChange,
 }: ExplorerProps) {
   const [closed, setClosed] = useState(new Set<string>());
+  const [query, setQuery] = useState("");
+  const filter = query.trim().toLowerCase();
+  const visible = filter ? files.filter(file => file.path.toLowerCase().includes(filter)) : files;
+  const activeVisible = visible.some(file => file.path === activePath);
   const [renaming, setRenaming] = useState(false);
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
@@ -60,6 +57,7 @@ export default function FileExplorer({
   }, [activePath]);
 
   function change(next: SourceFile[], path: string) {
+    setQuery("");
     // Reveal new files, including moves into previously collapsed folders.
     setClosed(new Set([...closed].filter(folder => !path.startsWith(folder + "/"))));
     onChange(next, path);
@@ -115,7 +113,7 @@ export default function FileExplorer({
       <ul>
         {entries.map(([name, child]) => {
           const path = prefix + name;
-          const open = !closed.has(path);
+          const open = !!filter || !closed.has(path);
           const active = activePath === path;
           return (
             <li key={path}>
@@ -126,7 +124,7 @@ export default function FileExplorer({
                 aria-label={name}
                 aria-expanded={child ? open : undefined}
                 aria-current={active ? "true" : undefined}
-                disabled={!child && disabled}
+                disabled={child ? !!filter : disabled}
                 ref={active ? current : undefined}
                 onClick={() => child ? toggle(path) : onSelect(path)}
               >
@@ -145,7 +143,7 @@ export default function FileExplorer({
   }
 
   return (
-    <aside className="studio-explorer" aria-label="File explorer">
+    <aside className="studio-explorer" id="studio-files" aria-label="File explorer">
       <div className="explorer-tools">
         <h2>Explorer</h2>
         <button type="button" className="icon-btn" aria-label="New file"
@@ -154,16 +152,27 @@ export default function FileExplorer({
           <LuFilePlus2 />
         </button>
         <button type="button" className="icon-btn" aria-label="Rename file" title="Rename file"
-          onClick={() => openDialog(true)} disabled={disabled || !activePath}>
+          onClick={() => openDialog(true)} disabled={disabled || !activeVisible}>
           <LuPencil />
         </button>
         <button type="button" className="icon-btn" aria-label="Delete file" title="Delete file"
-          onClick={remove} disabled={disabled || !activePath}>
+          onClick={remove} disabled={disabled || !activeVisible}>
           <LuTrash2 />
         </button>
       </div>
+      <div className="file-filter">
+        <LuSearch />
+        <input type="text" value={query} onChange={event => setQuery(event.target.value)}
+          placeholder="Find a file" autoComplete="off" spellCheck={false} aria-label="Find a file"
+          onKeyDown={event => {
+            if (event.key === "Escape") setQuery("");
+            if (event.key === "Enter" && visible.length === 1 && !disabled) onSelect(visible[0].path);
+          }} />
+        {query && <button aria-label="Clear file search" onClick={() => setQuery("")}><LuX /></button>}
+      </div>
       <div className="explorer-tree">
-        {files.length ? rows(fileTree(files)) : <p>No files yet. Choose New file to add your first file.</p>}
+        {visible.length ? rows(fileTree(visible)) :
+          <p>{files.length ? "No matching files." : "No files yet. Choose New file to add your first file."}</p>}
         {atLimit && <p>100 file limit reached.</p>}
       </div>
       <dialog ref={dialog} className="explorer-dialog" aria-labelledby="explorer-title">

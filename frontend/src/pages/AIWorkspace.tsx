@@ -1,14 +1,20 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   LuArrowUp,
+  LuArrowUpRight,
+  LuBraces,
+  LuCheckCheck,
   LuChevronDown,
   LuFolder,
+  LuLightbulb,
   LuMessageSquare,
+  LuMessagesSquare,
+  LuSearch,
   LuSquarePen,
   LuTrash2,
 } from "react-icons/lu";
 import { Mark } from "../components/Brand";
-import Markdown from "../components/Markdown";
+import Markdown, { CopyButton } from "../components/Markdown";
 import Sidebar from "../components/Sidebar";
 import { useChat, type Message } from "./useChat";
 import "./chat.css";
@@ -29,16 +35,30 @@ function Retry({ message, retry }: { message: string; retry: () => void }) {
 function ChatHistory({ state }: { state: ChatState }) {
   const { chats, conversation, pending, openChat, removeChat, newChat } = state;
   const busy = Boolean(pending || conversation.loading);
+  const [query, setQuery] = useState("");
+  const search = query.trim().toLowerCase();
+  const filtered = chats.items?.filter((chat) => chat.title.toLowerCase().includes(search));
   return (
     <section className="chat-history" aria-label="Chat history">
-      <button className="btn secondary chat-new" onClick={newChat} disabled={busy || !chats.items}>
+      <button className="btn secondary chat-new" disabled={busy || !chats.items}
+        onClick={() => { setQuery(""); void newChat(); }}>
         <LuSquarePen aria-hidden /> {pending?.name === "create" ? "Starting…" : "New chat"}
       </button>
-      <h2 className="eyebrow">Recent chats</h2>
+      {!!chats.items?.length && (
+        <div className="chat-search">
+          <LuSearch aria-hidden />
+          <input type="search" value={query} onChange={event => setQuery(event.target.value)}
+            aria-label="Search chat titles" placeholder="Search chats" />
+        </div>
+      )}
+      <h2 className="eyebrow">{search ? "Results" : "Recent chats"}
+        {!!filtered?.length && <span>{filtered.length}</span>}
+      </h2>
       {!chats.items && !chats.error && <p role="status">Loading chats…</p>}
       {chats.items?.length === 0 && <p>No conversations yet</p>}
+      {!!chats.items?.length && !filtered?.length && <p role="status">No matching chats</p>}
       <ul>
-        {chats.items?.map((chat) => (
+        {filtered?.map((chat) => (
           <li key={chat.id} className={conversation.id === chat.id ? "current" : ""}>
             <button
               className="chat-open"
@@ -111,16 +131,17 @@ function Transcript({ messages, sending }: { messages: Message[]; sending?: stri
         )}
         {messages.slice(offset).map((message, index) =>
           message.role === "user" ? (
-            <p className="chat-user" key={offset + index}>
-              <span className="sr-only">You </span>
-              {message.content}
-            </p>
+            <div className="chat-question" key={offset + index}>
+              <p className="chat-user"><span className="sr-only">You </span>{message.content}</p>
+              <CopyButton name="Copy message" text={() => message.content} />
+            </div>
           ) : (
             <article className="chat-reply" key={offset + index}>
-              <h2>
-                <Mark size={22} /> CodeForge AI
+              <h2 className="chat-author">
+                <Mark size={25} /> CodeForge AI
               </h2>
               <Markdown>{message.content}</Markdown>
+              <CopyButton name="Copy reply" text={() => message.content} />
             </article>
           ),
         )}
@@ -128,7 +149,8 @@ function Transcript({ messages, sending }: { messages: Message[]; sending?: stri
           <>
             <p className="chat-user">{sending}</p>
             <p role="status" className="chat-wait">
-              <Mark size={20} /> Waiting for a reply…
+              <Mark size={25} /> Waiting for a reply
+              <span className="thinking-dots" aria-hidden><i /><i /><i /></span>
             </p>
           </>
         )}
@@ -137,13 +159,20 @@ function Transcript({ messages, sending }: { messages: Message[]; sending?: stri
   );
 }
 
+const starters = [
+  [LuLightbulb, "Plan a feature", "Propose a useful new feature, describe the user flow and break it into implementation steps."],
+  [LuBraces, "Design an API", "Design a small API and show example requests, responses and failure cases."],
+  [LuCheckCheck, "Build a test plan", "Draft a test plan with the main user flow, edge cases and expected outcomes."],
+] as const;
+
 // Keep keystrokes local to the form so existing Markdown is not parsed on every edit.
-function Composer({ state }: { state: ChatState }) {
+function Composer({ state, empty }: { state: ChatState; empty: boolean }) {
   const { pending, projects, projectId, setProjectId, send, error } = state;
   const [draft, setDraft] = useState("");
   const input = useRef<HTMLTextAreaElement>(null);
   const sending = pending?.name === "send";
   const disabled = !!pending || !state.chats.items;
+  const project = projects.items?.find(item => item.id === projectId);
 
   async function submit() {
     if (disabled || !draft.trim()) return;
@@ -166,10 +195,17 @@ function Composer({ state }: { state: ChatState }) {
           void submit();
         }}
       >
+        {project && (
+          <p className="chat-context" id="chat-context">
+            <LuFolder aria-hidden />
+            <span>Including the title and description of <strong>{project.title}</strong></span>
+          </p>
+        )}
         <textarea
           ref={input}
           aria-label="Message CodeForge AI"
-          placeholder={sending ? "Waiting for a reply…" : "Ask CodeForge AI…"}
+          aria-describedby={project ? "chat-context" : undefined}
+          placeholder={sending ? "Waiting for a reply…" : empty ? "Ask CodeForge AI…" : "Ask a follow-up…"}
           value={sending ? "" : draft}
           onChange={(event) => setDraft(event.target.value)}
           readOnly={disabled}
@@ -202,6 +238,7 @@ function Composer({ state }: { state: ChatState }) {
             </select>
             <LuChevronDown aria-hidden />
           </label>
+          {draft.length >= 10000 && <small className="chat-limit">{draft.length} / 12000</small>}
           <button
             type="submit"
             className="chat-send btn primary"
@@ -213,7 +250,21 @@ function Composer({ state }: { state: ChatState }) {
           </button>
         </div>
       </form>
-      <p className="chat-hint">Press Enter to send or Shift + Enter for a new line.</p>
+      {empty && (
+        <div className="chat-starters" role="group" aria-label="Suggested prompts">
+          {starters.map(([Icon, label, prompt]) => (
+            <button key={label} type="button" disabled={disabled || !!draft.trim()} onClick={() => {
+              setDraft(prompt);
+              input.current?.focus();
+            }}>
+              <Icon aria-hidden />{label}<LuArrowUpRight aria-hidden />
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="chat-hint">
+        <kbd>Enter</kbd> to send <span aria-hidden>·</span> <kbd>Shift</kbd> + <kbd>Enter</kbd> for a new line
+      </p>
     </div>
   );
 }
@@ -232,7 +283,12 @@ export default function AIWorkspace() {
       </Sidebar>
       <main className="chat-main">
         <header className="chat-heading">
-          <h1>{active?.title || "AI workspace"}</h1>
+          <LuMessagesSquare aria-hidden />
+          <h1 title={active?.title}>{active?.title || "AI workspace"}</h1>
+          <button type="button" className="icon-btn" onClick={state.newChat}
+            disabled={!!pending || conversation.loading || !chats.items} aria-label="Start a new chat" title="New chat">
+            <LuSquarePen />
+          </button>
         </header>
         <div className={empty ? "chat-stage chat-empty" : "chat-stage"}>
           {chats.error ? (
@@ -245,9 +301,9 @@ export default function AIWorkspace() {
             <>
               {empty ? (
                 <div className="chat-welcome">
-                  <Mark size={44} />
+                  <div className="chat-symbol"><Mark size={52} /></div>
                   <h2>What are you working on?</h2>
-                  <p>Choose a project for context or ask a question on its own.</p>
+                  <p>Choose a project for context or start with a question.</p>
                 </div>
               ) : (
                 <Transcript
@@ -256,7 +312,7 @@ export default function AIWorkspace() {
                   sending={sending}
                 />
               )}
-              <Composer key={state.draftKey} state={state} />
+              <Composer key={state.draftKey} state={state} empty={empty} />
             </>
           )}
         </div>

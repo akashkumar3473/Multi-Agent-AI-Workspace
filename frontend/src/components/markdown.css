@@ -18,7 +18,7 @@
 .markdown h3 {
   font-size: 1.1em;
 }
-.markdown :where(p, ol, ul, blockquote, pre, hr) {
+.markdown :where(p, ol, ul, blockquote, .markdown-code, hr) {
   margin-block: 0.9em;
 }
 .markdown :where(ol, ul) {
@@ -55,13 +55,56 @@
   padding: 0.12em 0.35em;
   border-radius: 0.25em;
 }
+.markdown-code {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--subtle);
+  overflow: hidden;
+}
+.markdown-code-head,
+.copy-text {
+  display: flex;
+  align-items: center;
+  color: var(--muted);
+  font-size: 0.83rem;
+}
+.markdown-code-head {
+  justify-content: space-between;
+  gap: 12px;
+  font-family: var(--mono);
+  padding: 4px 8px 4px 16px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+.markdown-code-head > span {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.copy-text {
+  font-family: inherit;
+  font-weight: 540;
+  line-height: 1.25;
+  gap: 6px;
+  border-radius: 7px;
+  padding: 8px;
+  min-height: 34px;
+  text-align: left;
+  overflow-wrap: normal;
+}
+.copy-text svg {
+  font-size: 15px;
+}
+.copy-text:hover,
+.copy-text:focus-visible {
+  color: var(--green);
+  background: var(--tint);
+}
 .markdown pre {
   max-width: 100%;
   overflow: auto;
   overscroll-behavior-x: contain;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--subtle);
+  outline-offset: -3px;
   padding: 16px;
   white-space: pre;
   tab-size: 2;
@@ -71,9 +114,12 @@
   background: none;
   padding: 0;
 }
-.markdown :first-child {
+.markdown > :first-child {
   margin-top: 0;
 }
-.markdown :last-child {
+.markdown > :last-child {
   margin-bottom: 0;
+}
+@media (pointer: coarse) {
+  .copy-text { min-height: 42px; }
 }

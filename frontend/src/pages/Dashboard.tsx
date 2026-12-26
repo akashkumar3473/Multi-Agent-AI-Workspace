@@ -4,8 +4,8 @@ import {
   LuArrowUpRight,
   LuAudioLines,
   LuCodeXml,
-  LuFolder,
-  LuFolderPlus,
+  LuCalendarDays, LuShoppingBag, LuGamepad2, LuPanelsTopLeft, LuBot, LuBox,
+  LuLayoutGrid, LuList, LuSearch, LuEye, LuStar,
   LuGauge,
   LuMic,
   LuPlay,
@@ -15,6 +15,7 @@ import {
   LuTrash2,
   LuX,
 } from "react-icons/lu";
+import ProjectStart from "../components/ProjectStart";
 import Sidebar from "../components/Sidebar";
 import ExecutionConsole from "../components/ExecutionConsole";
 import NotificationCenter from "../components/NotificationCenter";
@@ -25,6 +26,7 @@ import { apiError, localTime } from "../services/api";
 import "./dashboard.css";
 
 const ProjectDetails = lazy(() => import("../components/ProjectDetails"));
+const ProjectSnapshot = lazy(() => import("../components/ProjectSnapshot"));
 const AnalyticsDashboard = lazy(() => import("../components/AnalyticsDashboard"));
 
 function RequestUsage({ quota, refresh }: { quota?: Quota | null; refresh: () => void }) {
@@ -34,7 +36,11 @@ function RequestUsage({ quota, refresh }: { quota?: Quota | null; refresh: () =>
       aria-label="Daily AI requests"
       data-exhausted={quota?.remaining === 0}
     >
-      <LuGauge aria-hidden />
+      {quota?.limit ? <svg className="quota-chart" viewBox="0 0 36 36" aria-hidden>
+        <circle cx="18" cy="18" r="14" stroke="var(--line)" />
+        <circle cx="18" cy="18" r="14" pathLength="100" stroke="currentColor"
+          strokeDasharray={100 * (quota.remaining ?? 0) / quota.limit + " 100"} />
+      </svg> : <LuGauge aria-hidden />}
       <div aria-live="polite">
         {quota ? (
           <>
@@ -110,15 +116,17 @@ if (!voiceLanguages.has(defaultLanguage)) {
 const limits = { title: 200, description: 20000 };
 
 function NewProject({
+  initial,
   create,
   close,
 }: {
+  initial: string;
   create: (name: string, description: string) => Promise<void>;
   close: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [draft, setDraft] = useState({ title: "", description: "" });
+  const [draft, setDraft] = useState({ title: "", description: initial });
   const [language, setLanguage] = useState(defaultLanguage);
   const voice = useDictation();
 
@@ -252,12 +260,27 @@ function NewProject({
   );
 }
 
+function ProjectIcon({ title }: { title: string }) {
+  if (/calendar|planner|task|event|schedule/i.test(title)) return <LuCalendarDays />;
+  if (/game|tic.?tac|chess|puzzle/i.test(title)) return <LuGamepad2 />;
+  if (/shop|commerce|store|fashion/i.test(title)) return <LuShoppingBag />;
+  if (/chat|bot|assistant|\bai\b/i.test(title)) return <LuBot />;
+  if (/web|portfolio|site|page/i.test(title)) return <LuPanelsTopLeft />;
+  return <LuBox />;
+}
+
 function ProjectRow({
+  favorite,
+  toggle,
+  preview,
   project,
   state,
   view,
   details,
 }: {
+  favorite: boolean;
+  toggle: () => void;
+  preview: () => void;
   project: Project;
   state: ReturnType<typeof useProjects>;
   view: () => void;
@@ -273,15 +296,18 @@ function ProjectRow({
   const failure = workflowError(project, state.quota);
   return (
     <li className="project">
+      <div className="project-cover" data-color={project.id % 5}>
+        <span className="folder"><ProjectIcon title={project.title} /></span>
+        <span className="status" data-state={status}>{status}</span>
+        <button className="icon-btn star" aria-label={"Favorite " + project.title} title="Favorite"
+          aria-pressed={favorite} onClick={toggle}><LuStar fill={favorite ? "currentColor" : "none"} /></button>
+      </div>
       <div className="row-title">
-        <span className="folder">
-          <LuFolder />
-        </span>
         <div>
           <h3>
             <button onClick={details}>{project.title}</button>
           </h3>
-          <p>{project.description}</p>
+          <p>{project.description || "No description"}</p>
           {resume && (
             <small className="saved-steps">
               {project.checkpoint_steps.length} of 5 steps saved · Resume at {project.workflow_step}
@@ -290,9 +316,7 @@ function ProjectRow({
           {failure && <small className="saved-failure">{failure}</small>}
         </div>
       </div>
-      <span className="status" data-state={status}>
-        {status}
-      </span>
+
       <div className="row-actions">
         <button
           className="btn secondary"
@@ -308,6 +332,9 @@ function ProjectRow({
           <LuCodeXml aria-hidden />
           Open studio
         </button>
+      </div>
+      <div className="row-more">
+        <button className="btn" onClick={preview} title="Preview saved project"><LuEye /> Preview</button>
         <button className="btn" onClick={view}>
           Outputs
           <LuArrowUpRight />
@@ -329,12 +356,26 @@ function ProjectRow({
 }
 
 const views = { projects: "Projects", outputs: "Agent outputs", analytics: "Analytics" };
+const filters = ["All", "Favorites", "Running", "Completed", "Pending", "Failed"];
 export default function Dashboard() {
   const state = useProjects();
   const { projects, events, loading, error, latest, currentRun, refresh } = state;
   const [params, setParams] = useSearchParams();
   const tab = params.get("view");
   const view = tab === "analytics" || tab === "outputs" ? tab : "projects";
+  const [idea, setIdea] = useState("");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState("All");
+  const [previewId, setPreviewId] = useState<number>();
+  const [list, setList] = useState(() => {
+    try { return localStorage.getItem("codeforge.layout") === "list"; } catch { return false; }
+  });
+  const [favorites, setFavorites] = useState<number[]>(() => {
+    try {
+      const stored: unknown = JSON.parse(localStorage.getItem("codeforge.favorites") || "[]");
+      return Array.isArray(stored) ? stored.filter(Number.isSafeInteger) : [];
+    } catch { return []; }
+  });
   const [creating, setCreating] = useState(false);
   const [detailsId, setDetailsId] = useState<number | null>(null);
   const selected = projects.find((p) => p.id === Number(params.get("project"))) ?? projects[0];
@@ -346,14 +387,26 @@ export default function Dashboard() {
   const detail = projects.find((p) => p.id === detailsId);
   const select = (id: number) => setParams({ view: "outputs", project: String(id) });
   const event = events[0];
+  const preview = projects.find(p => p.id === previewId);
+  const match = (p: Project, key: string) => key === "All" ||
+    (key === "Favorites" ? favorites.includes(p.id) : (p.status || "Pending") === key);
+  const visible = projects.filter(p => match(p, filter) &&
+    (p.title + " " + (p.description ?? "")).toLowerCase().includes(query.trim().toLowerCase()));
+  function favorite(id: number) {
+    const next = favorites.includes(id) ? favorites.filter(key => key !== id) : [...favorites, id];
+    setFavorites(next);
+    try { localStorage.setItem("codeforge.favorites", JSON.stringify(next)); } catch { /* Tab only. */ }
+  }
+  function resetFilter() { setQuery(""); setFilter("All"); }
+  const start = () => setCreating(true);
   return (
     <div className="app-shell">
-      <Sidebar active={view} />
+      <Sidebar active={view} projects={projects} onCreate={start} />
       <main className="dashboard">
         <div className="dashboard-inner">
           <header className="dashboard-heading">
             <div>
-              <p className="eyebrow">Workspace</p>
+              <p className="eyebrow">My workspace</p>
               <h1>{views[view]}</h1>
             </div>
             <RequestUsage quota={state.quota} refresh={state.refreshQuota} />
@@ -382,26 +435,13 @@ export default function Dashboard() {
             </p>
           )}
           {loading ? (
-            <p role="status">Loading projects…</p>
+            <div className="skeleton" role="status"><span>Loading projects…</span><i /><i /><i /></div>
           ) : !projects.length && !error ? (
-            <section className="empty">
-              <div>
-                <LuFolderPlus />
-              </div>
-              <h2>Start your first project</h2>
-              <p>
-                Describe what you want to build. Run the five agents to get a design, code, test
-                plan and documentation.
-              </p>
-              <button className="btn primary" onClick={() => setCreating(true)}>
-                <LuPlus />
-                Create project
-              </button>
-            </section>
+            <ProjectStart empty value={idea} update={setIdea} open={start} />
           ) : (
             <Suspense fallback={<p role="status">Loading view…</p>}>
               {view === "analytics" ? (
-                <AnalyticsDashboard projects={projects} />
+                <AnalyticsDashboard projects={projects} quota={state.quota} />
               ) : view === "outputs" ? (
                 selected && (
                   <>
@@ -420,37 +460,53 @@ export default function Dashboard() {
                 )
               ) : (
                 <>
-                  <div className="counts">
-                    {["All projects", "Running", "Completed", "Pending", "Failed"].map(
-                      (label, i) => {
-                        const count =
-                          i === 0
-                            ? projects.length
-                            : projects.filter(
-                                (p) => p.status?.toLowerCase() === label.toLowerCase(),
-                              ).length;
-                        return (
-                          (i !== 4 || count > 0) && (
-                            <div key={label}>
-                              <span>{label}</span>
-                              <strong>{count}</strong>
-                            </div>
-                          )
-                        );
-                      },
+                  <ProjectStart empty={false} value={idea} update={setIdea} open={start} />
+                  <section className="library" aria-label="Project library">
+                    <div className="library-header">
+                      <h2>My projects <span>{projects.length}</span></h2>
+                      <div className="library-search">
+                        <LuSearch aria-hidden />
+                        <input type="search" aria-label="Search projects" placeholder="Search projects"
+                          value={query} onChange={event => setQuery(event.target.value)} />
+                      </div>
+                      <div className="layout-toggle" role="group" aria-label="Project layout">
+                        {[LuLayoutGrid, LuList].map((Icon, i) => (
+                          <button key={i} className="icon-btn" aria-pressed={list === !!i}
+                            title={i ? "List view" : "Grid view"} aria-label={i ? "List view" : "Grid view"}
+                            onClick={() => {
+                              setList(!!i);
+                              try { localStorage.setItem("codeforge.layout", i ? "list" : "grid"); } catch { /* Tab only. */ }
+                            }}><Icon /></button>
+                        ))}
+                      </div>
+                    </div>
+                    <select className="mobile-filter" aria-label="Filter projects" value={filter}
+                      onChange={e => setFilter(e.target.value)}>
+                      {filters.map(key => <option key={key} value={key}>
+                        {key === "All" ? "All projects" : key}
+                      </option>)}
+                    </select>
+                    <div className="project-filters" role="group" aria-label="Filter projects">
+                      {filters.map(key =>
+                        <button key={key} onClick={() => setFilter(key)} aria-pressed={key === filter}>
+                          {key === "Favorites" && <LuStar />}{key}
+                          <span>{projects.filter(p => match(p, key)).length}</span>
+                        </button>)}
+                    </div>
+                    {visible.length ? (
+                      <ul className="projects" data-layout={list ? "list" : "grid"}>
+                        {visible.map(p => <ProjectRow key={p.id} project={p} state={state}
+                          favorite={favorites.includes(p.id)} toggle={() => favorite(p.id)}
+                          preview={() => setPreviewId(p.id)} view={() => select(p.id)}
+                          details={() => setDetailsId(p.id)} />)}
+                      </ul>
+                    ) : (
+                      <div className="no-match">
+                        <p>{filter === "Favorites" && !query ? "Star a project to find it here." : "No projects match your search or filter."}</p>
+                        <button className="btn secondary" onClick={resetFilter}>Show all projects</button>
+                      </div>
                     )}
-                  </div>
-                  <ul className="projects">
-                    {projects.map((p) => (
-                      <ProjectRow
-                        key={p.id}
-                        project={p}
-                        state={state}
-                        view={() => select(p.id)}
-                        details={() => setDetailsId(p.id)}
-                      />
-                    ))}
-                  </ul>
+                  </section>
                 </>
               )}
             </Suspense>
@@ -462,10 +518,17 @@ export default function Dashboard() {
             </>
           )}
         </div>
+        {preview && <Dialog wide title={preview.title} close={() => setPreviewId(undefined)}>
+          <Suspense fallback={<p role="status">Opening preview…</p>}>
+            <ProjectSnapshot id={preview.id} />
+          </Suspense>
+        </Dialog>}
         {creating && (
-          <NewProject
+          <NewProject initial={idea}
             create={async (t, d) => {
               await state.create(t, d);
+              resetFilter();
+              setIdea("");
               setParams({});
             }}
             close={() => setCreating(false)}

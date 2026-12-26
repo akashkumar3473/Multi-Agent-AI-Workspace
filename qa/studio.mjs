@@ -157,8 +157,32 @@ export async function checkStudio(page, { button, check, show }) {
   await check("interactive React preview, imported CSS and browser isolation");
   await show("studio");
 
+  const split = page.getByRole("separator", { name: "Resize editor and preview" });
+  await split.press("ArrowRight");
+  await page.waitForFunction(() => Number(document.querySelector(".split-handle").ariaValueNow) > 50);
+  await split.press("Enter");
+  await page.waitForFunction(() => document.querySelector(".split-handle").ariaValueNow === "50");
+  await page.setViewportSize({ width: 901, height: 900 });
+  await split.press("Home");
+  await check("minimum split width at tablet breakpoint");
+  const bounds = await split.evaluate(el => {
+    const left = el.previousElementSibling.clientWidth;
+    const right = el.nextElementSibling.clientWidth;
+    return {left, right, percent: Number(el.ariaValueNow)};
+  });
+  assert.ok(bounds.left >= 288 && bounds.right >= 283);
+  assert.ok(Math.abs(bounds.percent - 100 * bounds.left / (bounds.left + bounds.right)) < 1);
+  await split.press("Enter");
+  await page.setViewportSize({ width: 1440, height: 930 });
   await button("README.md").click();
   await editor.filter({ hasText: "# Team calendar" }).waitFor();
+  await page.getByLabel("Find a file").fill("App.jsx");
+  assert.ok(await button("Delete file").isDisabled());
+  assert.ok(await button("Rename file").isDisabled());
+  await button("Clear file search").click();
+  await button("Close tab README.md").click();
+  await button("README.md").click();
+  await check("file search, tab restore and keyboard resizing");
   const path = page.getByRole("dialog").getByLabel("File path");
   await button("New file").click();
   await path.fill("notes.md");

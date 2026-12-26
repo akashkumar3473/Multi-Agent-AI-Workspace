@@ -2,13 +2,14 @@ import { lazy, Suspense, useEffect, useEffectEvent, useMemo, useRef, useState, u
 import { isAxiosError } from "axios";
 import {
   LuArrowLeft, LuCheck, LuCodeXml, LuColumns2, LuDownload, LuEye, LuFiles,
-  LuFileCode, LuRefreshCw, LuSave, LuSparkles, LuX,
+  LuChevronDown, LuChevronUp, LuFileCode, LuRefreshCw, LuSave, LuSparkles, LuX,
 } from "react-icons/lu";
 import { Mark } from "../components/Brand";
 import api, { apiError } from "../services/api";
 import { useQuota } from "../services/quota";
 import FileExplorer from "./FileExplorer";
 import StudioTools from "./StudioTools";
+import { OpenFiles, SplitHandle } from "./StudioPanes";
 import AIRollback, { type Batch } from "./AIRollback";
 import type { Diagnostic } from "./projectIntelligence";
 import type { ProjectMemory } from "./ProjectAI";
@@ -108,6 +109,7 @@ const views = [
 ] as const;
 
 const narrowScreen = matchMedia("(max-width: 900px)");
+const paneMinimums = { editor: 290, preview: 285 };
 function watchWidth(notify: () => void) {
   narrowScreen.addEventListener("change", notify);
   return () => narrowScreen.removeEventListener("change", notify);
@@ -118,6 +120,10 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
   const [files, setFiles] = useState(initial.files);
   const [sourceId, setSourceId] = useState(initial.source_id);
   const [active, setActive] = useState(() => entry(initial.files));
+  const [tabs, setTabs] = useState(() => active ? [active] : []);
+  const [collapsed, setCollapsed] = useState(false);
+  const [split, setSplit] = useState(50);
+  const [aiHidden, setAiHidden] = useState(false);
   const [generation, setGeneration] = useState(0);
   const [view, setView] = useState<typeof views[number][0]>("split");
   const narrow = useSyncExternalStore(watchWidth, () => narrowScreen.matches);
@@ -163,7 +169,22 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
     setJump(undefined);
     if (path !== active) setPrompt("");
     setActive(path);
+    if (path) setTabs(current => current.includes(path) ? current : [...current, path]);
     if (view === "files") setView("code");
+  }
+
+  function closeTab(path: string) {
+    const index = tabs.indexOf(path);
+    const next = tabs.filter(item => item !== path);
+    if (locked || !next.length) return;
+    setTabs(next);
+    if (active === path) select(next[Math.min(index, next.length - 1)]);
+  }
+
+  function updateFiles(next: SourceFile[], path?: string) {
+    setTabs(current => current.filter(tab => next.some(file => file.path === tab)));
+    setFiles(next);
+    if (path !== undefined) select(path);
   }
 
   function edit(content: string) {
@@ -224,7 +245,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
 
   function replaceBatch(next: SourceFile[]) {
     setJump(undefined);
-    setFiles(next);
+    updateFiles(next);
     if (!next.some(file => file.path === active)) select(entry(next));
     setGeneration(value => value + 1);
     setPrompt("");
@@ -286,6 +307,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
     setFiles(data.files);
     setSourceId(data.source_id);
     setActive(entry(data.files));
+    setTabs(data.files.length ? [entry(data.files)] : []);
     setGeneration(value => value + 1);
     setPrompt("");
     setConflict(false);
@@ -352,8 +374,20 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
   const status = busy === "save" ? "Saving…" : busy === "load" ? "Loading…"
     : dirty ? "Unsaved changes" : saved.revision ? "All changes saved" : files.length ? "Generated files" : "No files yet";
 
+  const navigation = (
+    <nav aria-label="Studio layout" className="studio-layout">
+      {views.filter(([key]) => narrow ? key !== "split" : key !== "files").map(([key, label, Icon]) => (
+        <button key={key} className={"studio-tab-" + key} onClick={() => setView(key)}
+          aria-pressed={layout === key}>
+          <Icon aria-hidden />{label}
+        </button>
+      ))}
+      {narrow && <button className="studio-tab-ai" aria-label="Project AI" disabled={locked || conflict}
+        onClick={() => setProjectAI({})}><LuSparkles aria-hidden /> Project AI</button>}
+    </nav>
+  );
   return (
-    <main className="studio" data-view={layout}>
+    <main className="studio" data-view={layout} data-collapsed={collapsed && !narrow}>
       <header className="studio-head">
         <div className="studio-project">
           <button className="icon-btn" aria-label="Back to projects" title="Back to projects" onClick={goBack}>
@@ -367,14 +401,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
             </span>
           </div>
         </div>
-        <nav aria-label="Studio layout">
-          {views.map(([key, label, Icon]) => (
-            <button key={key} className={"studio-tab-" + key} onClick={() => setView(key)}
-              aria-pressed={layout === key}>
-              <Icon aria-hidden />{label}
-            </button>
-          ))}
-        </nav>
+        {!narrow && navigation}
         <div className="studio-actions">
           {!newer && saved.latest_id !== null && (saved.revision > 0 || dirty) && (
             <button className="icon-btn" aria-label="Load generated files" title="Load generated files"
@@ -388,7 +415,9 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
         </div>
       </header>
       <StudioTools url={url} saved={saved} active={active} onRestored={openSnapshot}
-        locked={locked} dirty={dirty} conflict={conflict} onProject={() => setProjectAI({})} />
+        locked={locked} dirty={dirty} conflict={conflict}
+        collapsed={collapsed} onToggleTree={narrow || layout === "preview" ? undefined : () => setCollapsed(!collapsed)}
+        onProject={narrow ? undefined : () => setProjectAI({})} />
       {projectAI && (
         <Suspense fallback={<div className="studio-banner" role="status">Opening Project AI…</div>}>
           <ProjectAI {...projectAI} files={files} active={active} title={saved.title}
@@ -443,12 +472,17 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
           <button className="icon-btn" aria-label="Dismiss error" onClick={() => setError("")}><LuX /></button>
         </div>
       )}
-      <div className="studio-grid">
+      <div className="studio-grid" style={layout === "split" ? {
+        gridTemplateColumns: (collapsed ? "" : "var(--tree-width) ") +
+          `minmax(${paneMinimums.editor}px, ${split}fr) 9px minmax(${paneMinimums.preview}px, ${100 - split}fr)`,
+      } : undefined}>
         <FileExplorer files={files} saved={saved.files} disabled={locked} activePath={active}
-          onSelect={select} onChange={(next, path) => { setFiles(next); select(path); }} />
-        <section className="studio-editor" aria-label="Code editor">
+          onSelect={select} onChange={updateFiles} />
+        <section className="studio-editor" aria-label="Code editor" id="studio-editor-pane">
           {selected ? (
             <>
+              <OpenFiles files={files} active={active} tabs={tabs} saved={saved.files} locked={locked}
+                select={select} close={closeTab} />
               <Suspense fallback={<div className="studio-path" role="status">Loading editor…</div>}>
                 <CodeEditor key={generation + ":" + active} {...selected} locked={locked}
                   onEdit={edit} reviewing={!!proposed} jump={jump} />
@@ -460,9 +494,14 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
                 </Suspense>
               ) : (
                 <form className="studio-ai" onSubmit={event => { event.preventDefault(); void suggest(); }}>
-                  <label htmlFor="studio-prompt"><LuSparkles /> AI edit
+                  <button type="button" className="ai-edit-toggle"
+                    onClick={() => setAiHidden(!aiHidden)} aria-expanded={!aiHidden}
+                    aria-label={aiHidden ? "Show AI edit" : "Hide AI edit"}>
+                    <LuSparkles /> AI edit
                     {quota?.remaining != null && <span>{quota.remaining} requests left today</span>}
-                  </label>
+                    {aiHidden ? <LuChevronUp /> : <LuChevronDown />}
+                  </button>
+                  {!aiHidden && <>
                   <textarea id="studio-prompt" rows={2} maxLength={4000} aria-label="AI edit instructions"
                     value={prompt} disabled={locked || tooLong || exhausted}
                     onChange={event => setPrompt(event.target.value)}
@@ -474,6 +513,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
                       {busy === "ai" ? "Thinking…" : "Suggest edit"}
                     </button>
                   </div>
+                  </>}
                 </form>
               )}
             </>
@@ -487,6 +527,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
             </div>
           )}
         </section>
+        {layout === "split" && <SplitHandle percent={split} setPercent={setSplit} minimums={paneMinimums} />}
         <section className="studio-output" aria-label="Project preview">
           {(layout === "split" || layout === "preview") && (
             <Suspense fallback={<div className="studio-empty" role="status">Loading preview…</div>}>
@@ -497,6 +538,7 @@ function Workspace({ initial, url }: { initial: Snapshot; url: string }) {
           )}
         </section>
       </div>
+      {narrow && navigation}
     </main>
   );
 }

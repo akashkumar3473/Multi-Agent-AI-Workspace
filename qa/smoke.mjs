@@ -89,6 +89,29 @@ try {
   await usage.getByText("28 of 28 AI requests left").waitFor();
   await check("registration and login");
   await show("empty");
+  await button("Collapse sidebar").click();
+  await check("collapsed sidebar");
+  await button("Expand sidebar").click();
+  await button("Appearance").click();
+  await button("Midnight blue").click();
+  await button("Close appearance").click();
+  await page.reload();
+  await page.getByText("Start your first project").waitFor();
+  assert.equal(await page.locator("html").getAttribute("data-palette"), "midnight");
+  await button("Appearance").click();
+  await button("System").click();
+  await button("Close appearance").click();
+  const brief = page.getByLabel("Project idea", { exact: true });
+  await brief.fill("Team calendar");
+  await page.getByLabel("Text brief", { exact: true }).setInputFiles({
+    name: "brief.md", mimeType: "text/markdown", buffer: Buffer.from("Share events"),
+  });
+  await page.waitForFunction(() => document.querySelector(".build-box textarea").value.endsWith("Share events"));
+  await button("Review project idea").click();
+  assert.equal(await page.locator("#project-description").inputValue(), "Team calendar\n\nShare events");
+  await page.keyboard.press("Escape");
+  await button("Clear idea").click();
+  await check("appearance preferences and review of imported brief");
   await checkVoice(page, { button, check, show });
   await createProject(
     "Team calendar",
@@ -102,6 +125,26 @@ try {
     1,
   );
   await check("project and workflow");
+  await page.keyboard.press("Control+k");
+  await page.getByLabel("Find a destination").fill("Team calend");
+  await page.getByRole("dialog").getByRole("button", { name: "Team calendar" }).waitFor();
+  await page.keyboard.press("Escape");
+  await page.getByLabel("Search projects").fill("unrelated");
+  await button("Show all projects").click();
+  await button("Favorite Team calendar").click();
+  await page.getByRole("button", { name: /^Favorites/ }).click();
+  await button("List view").click();
+  await page.locator('.projects[data-layout="list"] .project').waitFor();
+  await button("Favorite Team calendar").click();
+  await page.getByText("Star a project to find it here.").waitFor();
+  await button("Show all projects").click();
+  await button("Grid view").click();
+  await button("Preview").click();
+  const quick = page.locator('iframe[title="Project quick preview"]');
+  await quick.waitFor();
+  assert.equal(await quick.getAttribute("sandbox"), "allow-scripts");
+  await button("Close").click();
+  await check("quick search, library filters, favorites, layouts and sandboxed preview");
   await show("projects");
   await checkStudio(page, { button, check, show });
   await usage.getByText("20 of 28 AI requests left").waitFor();
@@ -155,6 +198,18 @@ try {
     await button("Run again").waitFor();
     await check("projects " + width);
     await show("projects-" + width);
+    if (width <= 390) {
+      const filter = page.getByRole("combobox", { name: "Filter projects" });
+      await filter.selectOption("Failed");
+      await button("Show all projects").click();
+      assert.equal(await filter.inputValue(), "All");
+    }
+    await page.getByRole("link", { name: "Go to Analytics" }).click();
+    await page.getByRole("img", { name: "Project status breakdown" }).waitFor();
+    await page.getByRole("link", { name: "Go to Projects" }).click();
+    await button("Quick search").click();
+    await check("mobile quick search " + width);
+    await button("Close search").click();
     await button("Details").click();
     await page.locator("details").first().waitFor();
     await check("project details " + width);

@@ -15,17 +15,24 @@
   padding: 6px 10px;
   border-radius: 8px;
 }
-.studio-tools button:first-child { margin-right: auto; }
-.studio-tools button:first-child > span:first-of-type::first-letter { text-transform: uppercase; }
+.studio-tools .history-launch { margin-right: auto; }
+.studio-tools .history-launch > span:first-of-type::first-letter { text-transform: uppercase; }
+.studio-tools .tree-toggle { padding-inline: 6px; }
+.studio-tools .tree-toggle svg { font-size: 18px; }
 .studio-tools button:hover:not(:disabled), .tool-back:hover { background: var(--panel); }
-.studio-tools .tool-deploy, .tool-tag, .tool-stack .tool-notice {
+.tool-tag, .tool-stack .tool-notice {
   background: var(--tint);
   color: var(--green);
 }
 .studio-tools svg { font-size: 16px; }
 .studio-tools .project-launch { color: var(--green); background: var(--tint); font-weight: 650; }
-@media (max-width: 440px) {
-  .studio-tools button:is([aria-label="GitHub"], [aria-label="Deploy"]) span { display: none; }
+@media (max-width: 900px) {
+  .studio-tools { padding-block: 2px; }
+  .studio-tools button { min-height: 40px; }
+}
+@media (max-width: 360px) {
+  .studio-tools button { font-size: 12px; }
+  .studio-tools button[aria-label="GitHub"] span { display: none; }
 }
 .tool-tag {
   padding: 1px 7px;
