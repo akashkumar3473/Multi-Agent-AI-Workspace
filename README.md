@@ -1,6 +1,26 @@
 # CodeForge AI · Multi-Agent AI Workspace
 
-Create a project, run five specialized agents, review their outputs and discuss the result in chat. The testing agent drafts a test plan. Project Studio lets you edit the generated files and preview the frontend in your browser.
+Turn a project brief into editable frontend files. Five AI agents research the idea, design the architecture, generate code, draft a test plan and write documentation. Open the result in Project Studio to edit files and preview changes in the browser.
+
+**[Run locally](#start-locally) · [Explore the workflow](backend/services/project_workflow.py) · [Verify the build](#verify)**
+
+## Try the focus timer demo
+
+After [starting the app](#start-locally), choose **Watch demo** on the home page. The [guided sample](frontend/src/pages/StudioTour.tsx) follows a 25-minute focus timer from the brief to `Timer.jsx`, a preview and a saved version. It uses sample content and requires no account or model key.
+
+To try a live run, configure a model provider, sign in and create a project with this brief:
+
+> Build a 25-minute focus timer with a circular countdown, pause and reset controls, and a dark background.
+
+Open Studio and check the result yourself. Pause the timer for five seconds, confirm the time stays fixed, then reset it to 25:00. The testing agent proposes checks. It does not execute them.
+
+## What happens if an agent fails?
+
+Suppose research finishes while architecture times out. The FastAPI backend saves the research result. Choose **Resume workflow** to retry architecture and continue with coding, testing and documentation. The previous complete result stays visible until all five new outputs are ready.
+
+- **Concurrency.** [Research and architecture](backend/services/project_workflow.py) run in two worker threads. The coordinating thread writes checkpoints so workers never share a database session.
+- **Recovery.** Each successful stage commits before the next model call. A final transaction publishes all five outputs together and clears the checkpoints.
+- **Verification.** The [browser test harness](qa/run_browser.py) uses a temporary SQLite database and simulated model replies. It exercises app behavior independently of model quality.
 
 ## Find your way around
 
